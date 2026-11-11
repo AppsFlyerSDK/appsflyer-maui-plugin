@@ -6,6 +6,7 @@ namespace AppsFlyer.Maui.Platforms.Android;
 internal sealed class AndroidRpcTransport : IRpcTransport
 {
     private readonly MauiShimAndroidRpcBridge _bridge = new();
+    private readonly Core.AndroidRpcExecutor _executor = new();
     private readonly object _gate = new();
     private Action<string>? _eventHandler;
 
@@ -33,7 +34,10 @@ internal sealed class AndroidRpcTransport : IRpcTransport
     }
 
     public Task<string> ExecuteAsync(string requestJson, CancellationToken cancellationToken = default) =>
-        RpcCallbackTask.Run(requestJson, _bridge.ExecuteJson, cancellationToken);
+        _executor.ExecuteAsync(
+            requestJson,
+            (json, ct) => RpcCallbackTask.Run(json, _bridge.ExecuteJson, ct),
+            cancellationToken);
 
     private void OnNativeEvent(string json)
     {

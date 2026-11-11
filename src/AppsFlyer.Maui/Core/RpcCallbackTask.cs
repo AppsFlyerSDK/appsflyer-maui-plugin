@@ -21,6 +21,7 @@ internal static class RpcCallbackTask
             invoke(requestJson, response =>
             {
                 registration.Dispose();
+                // TrySetResult is a no-op after timeout/cancel — drops late native envelopes.
                 tcs.TrySetResult(response ?? string.Empty);
             });
         }

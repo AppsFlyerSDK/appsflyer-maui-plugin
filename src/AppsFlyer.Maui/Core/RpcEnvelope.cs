@@ -79,5 +79,6 @@ internal sealed class RpcRequest
 [JsonSerializable(typeof(RpcEnvelope))]
 [JsonSerializable(typeof(RpcResult))]
 [JsonSerializable(typeof(RpcProtocolError))]
+[JsonSerializable(typeof(RpcEventEnvelope))]
 [JsonSerializable(typeof(JsonElement))]
 internal partial class RpcJsonContext : JsonSerializerContext;
