@@ -45,9 +45,7 @@ xcuserdata/
 DerivedData/
 *.ipa
 
-## iOS native XCFrameworks (local / CI fetch; keep README + VERSIONS.md tracked)
-native/ios/frameworks/**/AppsFlyerLib.xcframework/
-native/ios/frameworks/**/AppsFlyerRPC.xcframework/
+## iOS download scratch (XCFrameworks under frameworks/ are committed like XamariniOSBinding)
 native/ios/frameworks/_zips/
 
 # Internal delivery / pack notes (not for plugin consumers)

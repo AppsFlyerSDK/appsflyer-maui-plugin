@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>7.0.4-preview.1</Version>
+    <Version>7.0.4-preview</Version>
     <Authors>AppsFlyer</Authors>
     <Company>AppsFlyer</Company>
     <Copyright>Copyright (c) AppsFlyer Ltd.</Copyright>

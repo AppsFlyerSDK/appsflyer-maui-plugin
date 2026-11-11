@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="AppsFlyer.Maui" Version="7.0.0-preview.1" />
+    <PackageReference Include="AppsFlyer.Maui" Version="7.0.4-preview" />
   </ItemGroup>
 
 </Project>

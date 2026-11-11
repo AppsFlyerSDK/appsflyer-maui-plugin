@@ -1,13 +1,13 @@
 # iOS native XCFramework versions
 
-Pinned for AppsFlyer.Maui iOS bindings (product path: static only).
+Pinned for AppsFlyer.Maui iOS bindings (product path: static only). Trees under `frameworks/` are committed; use this file when refreshing pins.
 
 | Component | Version | Release |
 | --- | --- | --- |
 | AppsFlyerLib | 7.0.4 | https://github.com/AppsFlyerSDK/AppsFlyerFramework/releases/tag/7.0.4 |
 | AppsFlyerRPC | 7.0.41 | https://github.com/AppsFlyerSDK/appsflyer-apple-rpc/releases/tag/7.0.41 |
 
-## Expected layout (after unpack)
+## Expected layout
 
 ```text
 native/ios/frameworks/
@@ -15,9 +15,7 @@ native/ios/frameworks/
   rpc-static/AppsFlyerRPC.xcframework
 ```
 
-Do not commit the XCFramework trees; they are large binaries. Populate locally or in CI (see README.md).
-
-## Download (static assets)
+## Refresh (when bumping native SDKs)
 
 ```bash
 mkdir -p native/ios/frameworks/_zips
@@ -30,15 +28,11 @@ gh release download 7.0.41 --repo AppsFlyerSDK/appsflyer-apple-rpc \
   --pattern "AppsFlyerRPC-static.xcframework.zip"
 ```
 
-## Unpack
-
 ```bash
 cd native/ios/frameworks
+rm -rf lib/AppsFlyerLib.xcframework rpc-static/AppsFlyerRPC.xcframework
 unzip -q _zips/AppsFlyerLib.xcframework.zip -d lib/
-# Zip root is AppsFlyerLib.xcframework → lib/AppsFlyerLib.xcframework
-
 unzip -q _zips/AppsFlyerRPC-static.xcframework.zip -d rpc-static/
-# Zip root is AppsFlyerRPC.xcframework → rpc-static/AppsFlyerRPC.xcframework
 ```
 
 ## Asset notes

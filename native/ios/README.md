@@ -9,13 +9,9 @@ Holds AppsFlyerLib + AppsFlyerRPC XCFrameworks consumed by `src/AppsFlyer.Maui.B
 | Lib (static) | `frameworks/lib/AppsFlyerLib.xcframework` |
 | RPC (static) | `frameworks/rpc-static/AppsFlyerRPC.xcframework` |
 
-Versions and fetch steps: [VERSIONS.md](VERSIONS.md).
+XCFramework trees are **committed** (same model as XamariniOSBinding) so `dotnet pack` ships native binaries in the iOS nupkg without a fetch step.
 
-## Populate frameworks (local / CI)
-
-Follow download + unpack in `VERSIONS.md` (GitHub releases: Lib **7.0.4**, RPC **7.0.41**).
-
-XCFramework directories are not meant for git; keep only README placeholders and `VERSIONS.md` tracked. Product path is **static only** — do not place dynamic / Strict variants under `native/ios`.
+Pinned versions and refresh steps: [VERSIONS.md](VERSIONS.md). Product path is **static only** — do not place dynamic / Strict variants under `native/ios`.
 
 ## Binding project notes
 
@@ -25,6 +21,6 @@ XCFramework directories are not meant for git; keep only README placeholders and
 
 ## Headers (optional reference)
 
-After unpack, ObjC bridge headers live inside the XCFrameworks, e.g.:
+ObjC bridge headers live inside the XCFrameworks, e.g.:
 
 `frameworks/rpc-static/AppsFlyerRPC.xcframework/ios-arm64/AppsFlyerRPC.framework/Headers/AppsFlyerRPC-Swift.h`

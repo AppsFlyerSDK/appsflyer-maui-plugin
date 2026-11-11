@@ -34,7 +34,7 @@
 
   <!--
     Shared NativeReference metadata via targets (Kind=Static, ForceLoad, -ObjC).
-    Product paths live under native/ios/frameworks/ — see native/ios/README.md + VERSIONS.md.
+    Committed XCFrameworks under native/ios/frameworks/ (see native/ios/VERSIONS.md for refresh).
   -->
   <Import Project="AppsFlyer.Maui.Bindings.iOS.targets" />
   <ItemGroup>
