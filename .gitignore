@@ -1,0 +1,58 @@
+## .NET
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+*.user
+*.userosscache
+*.suo
+*.userprefs
+.vs/
+*.nupkg
+*.snupkg
+project.lock.json
+artifacts/
+TestResults/
+
+## Secrets / local env
+.env
+.env.*
+!.env.example
+**/SampleEnv.g.cs
+# Sample runtime logs often embed RPC payloads (devKey); keep them local.
+samples/**/logs/
+
+## OS
+.DS_Store
+Thumbs.db
+
+## IDE
+.idea/
+*.swp
+*~
+
+## Android / Gradle
+.gradle/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+## Xcode / iOS
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.ipa
+
+## iOS native XCFrameworks (local / CI fetch; keep README + VERSIONS.md tracked)
+native/ios/frameworks/**/AppsFlyerLib.xcframework/
+native/ios/frameworks/**/AppsFlyerRPC.xcframework/
+native/ios/frameworks/_zips/
+
+# Internal delivery / pack notes (not for plugin consumers)
+docs/plans/
+docs/known-issues.md
+docs/r2-ios-linkage.md
+docs/pack-proof.md
+docs/nuget-prefix-reservation.md

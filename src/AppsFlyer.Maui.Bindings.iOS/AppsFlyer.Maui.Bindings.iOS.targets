@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NoBindingEmbedding sidecar: consumers (and this binding project) resolve NativeReferences
+  via this shared targets file. Pattern mirrors XamariniOSBinding/AppsFlyerBinding.iOS.targets.
+-->
+<Project>
+  <PropertyGroup>
+    <_AppsFlyerLibId>AppsFlyerLib</_AppsFlyerLibId>
+    <_AppsFlyerRpcId>AppsFlyerRPC</_AppsFlyerRpcId>
+  </PropertyGroup>
+
+  <!-- NuGet consumer path (when package embeds XCFrameworks under build/../lib/...). -->
+  <ItemGroup Condition="('$(OutputType)' != 'Library' OR '$(IsAppExtension)' == 'True') AND ('$(TargetFrameworks)' == '' AND '$(TargetFramework)' == '')">
+    <_NativeReference Include="$(MSBuildThisFileDirectory)..\lib\net10.0-ios\AppsFlyer.Maui.Bindings.iOS.resources\AppsFlyerLib.xcframework">
+      <_Id>$(_AppsFlyerLibId)</_Id>
+    </_NativeReference>
+    <_NativeReference Include="$(MSBuildThisFileDirectory)..\lib\net10.0-ios\AppsFlyer.Maui.Bindings.iOS.resources\AppsFlyerRPC.xcframework">
+      <_Id>$(_AppsFlyerRpcId)</_Id>
+    </_NativeReference>
+  </ItemGroup>
+
+  <Target Name="_ResolveNativeReferencesForAppsFlyerMauiIosBinding"
+          BeforeTargets="ResolveNativeReferences"
+          Condition="('$(TargetFrameworks)' == '' AND '$(TargetFramework)' == '') OR '$(IsBindingProject)' == 'true'">
+    <ItemGroup>
+      <_NativeReference Update="@(_NativeReference)" Condition="'%(_NativeReference._Id)' == '$(_AppsFlyerLibId)' OR '%(_NativeReference._Id)' == '$(_AppsFlyerRpcId)'">
+        <!-- Static ar archives inside XCFrameworks; Kind=Framework is for dylibs (dotnet/macios#20195). -->
+        <Kind>Static</Kind>
+        <SmartLink>False</SmartLink>
+        <ForceLoad>True</ForceLoad>
+        <IsCxx>true</IsCxx>
+        <LinkerFlags>-ObjC</LinkerFlags>
+      </_NativeReference>
+      <NativeReference Include="@(_NativeReference)" />
+    </ItemGroup>
+  </Target>
+</Project>
