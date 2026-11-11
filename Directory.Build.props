@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <Version>7.0.4-preview.1</Version>
+    <Authors>AppsFlyer</Authors>
+    <Company>AppsFlyer</Company>
+    <Copyright>Copyright (c) AppsFlyer Ltd.</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/AppsFlyerSDK/appsflyer-maui-plugin</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/AppsFlyerSDK/appsflyer-maui-plugin</PackageProjectUrl>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Default TFM family is .NET 10. net9 is optional for side validation only; do not add it to shipping packages without an explicit decision. -->
+  </PropertyGroup>
+</Project>
