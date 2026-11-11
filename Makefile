@@ -2,10 +2,16 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-export PATH := $(HOME)/.dotnet:$(HOME)/Library/Android/sdk/platform-tools:$(HOME)/Library/Android/sdk/emulator:$(PATH)
+# Force user-local SDK (ambient DOTNET/DOTNET_ROOT often point at /usr/local/share/dotnet with SDK 9 only).
+ifneq ($(wildcard $(HOME)/.dotnet/dotnet),)
+export DOTNET_ROOT := $(HOME)/.dotnet
+DOTNET := $(DOTNET_ROOT)/dotnet
+else
+$(info ~/.dotnet/dotnet not found; falling back to PATH)
+DOTNET := dotnet
+endif
+export PATH := $(DOTNET_ROOT):$(HOME)/Library/Android/sdk/platform-tools:$(HOME)/Library/Android/sdk/emulator:$(PATH)
 export ANDROID_HOME ?= $(HOME)/Library/Android/sdk
-
-DOTNET ?= dotnet
 CONFIGURATION ?= Debug
 SLN := AppsFlyer.Maui.sln
 FEED := artifacts/local-feed
@@ -18,7 +24,7 @@ ANDROID_APK := samples/AppsFlyerTestApp/bin/$(CONFIGURATION)/net10.0-android/$(A
 IOS_APP := samples/AppsFlyerTestApp/bin/$(CONFIGURATION)/net10.0-ios26.0/iossimulator-arm64/AppsFlyer.Maui.Samples.AppsFlyerTestApp.app
 
 .PHONY: help restore build build-release test pack sample-android sample-ios packproof \
-	run-android run-ios clean
+	run-android run-ios clean update-schema
 
 help: ## Show this help menu
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -84,6 +90,10 @@ run-ios: sample-ios ## Build, install, and launch AppsFlyerTestApp on a booted i
 	test -d "$(IOS_APP)" || { echo "Missing $(IOS_APP)"; exit 1; }; \
 	xcrun simctl install "$$UDID" "$(IOS_APP)"; \
 	xcrun simctl launch --console-pty "$$UDID" $(APP_ID) || xcrun simctl launch "$$UDID" $(APP_ID)
+
+update-schema: ## Pull RPC schema, run RpcCodegen, build net10.0
+	@bash tools/RpcCodegen/update-schema.sh
+	$(DOTNET) build src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -c $(CONFIGURATION) -f net10.0
 
 clean: ## Remove bin, obj, and pack artifacts
 	rm -rf artifacts
