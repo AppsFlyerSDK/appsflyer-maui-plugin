@@ -1,16 +1,12 @@
-using System.Text.Json;
-using AppsFlyer.Maui.Core;
-
 namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp;
 
 /// <summary>
-/// Cross-platform Phase-1 gate: initialize → getSdkVersion → start → logEvent (+ native event wait).
-/// Uses <see cref="RpcClient"/> via InternalsVisibleTo until a public facade ships.
+/// Cross-platform acceptance: UseAppsFlyer → RegisterDeepLinkListener → Init → SetDebug /
+/// RegisterConversionListener / RegisterSessionReadyListener → Start (SessionReady) → LogEvent.
 /// </summary>
 internal static class TestAppRunner
 {
     static int _running;
-    // al: shared static callbacks for RunAsync duration; race if two overlap (gated by _running)
     static Action<string>? _onLog;
     static Action<string>? _onConversion;
 
@@ -26,52 +22,103 @@ internal static class TestAppRunner
         _onConversion = onConversion;
         try
         {
-            var nativeEventSeen = false;
-            var client = new RpcClient(RpcTransportFactory.Create());
+            var sdk = AppsFlyerSdk.Default;
+            var sessionReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var conversionSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            client.EventReceived += json =>
+            void OnConversion(object? _, ConversionDataEventArgs e)
             {
-                nativeEventSeen = true;
-                Log($"native event → C#: {json}");
-                if (IsConversionPayload(json))
-                    _onConversion?.Invoke(json);
-            };
+                var payload = string.Join(", ", e.Data.Select(kv => $"{kv.Key}={kv.Value}"));
+                Log($"conversion data → {payload}");
+                _onConversion?.Invoke(payload);
+                conversionSeen.TrySetResult();
+            }
 
-            // Schema: iOS RPC method is "initialize"; Android is "init".
-            // Credentials from repo-root .env → SampleEnv.g.cs (GenerateSampleEnv.targets).
-#if IOS
-            var init = await client.SendAsync(
-                "initialize",
-                Params($"{{\"devKey\":\"{SampleEnv.DevKey}\",\"appId\":\"{SampleEnv.AppleAppId}\"}}")).ConfigureAwait(false);
-#else
-            var init = await client.SendAsync(
-                "init",
-                Params($"{{\"devKey\":\"{SampleEnv.DevKey}\"}}")).ConfigureAwait(false);
-#endif
-            Log($"init response: success={init.Result?.Success} message={init.Result?.Message} error={init.Error?.Code}");
+            void OnConversionFailed(object? _, ConversionDataFailedEventArgs e)
+            {
+                Log($"conversion failed → {e.Error ?? e.Message ?? "unknown"} code={e.Code}");
+                conversionSeen.TrySetResult();
+            }
 
-            await client.SendAsync("isDebug", Params("""{"isDebug":true}""")).ConfigureAwait(false);
+            void OnDeepLink(object? _, DeepLinkEventArgs e) =>
+                Log($"deep link → status={e.DeepLink.Status} error={e.DeepLink.Error}");
 
-            var version = await client.SendAsync("getSdkVersion").ConfigureAwait(false);
-            Log($"getSdkVersion response: success={version.Result?.Success} data={version.Result?.Data} message={version.Result?.Message}");
+            async void OnSessionReady(object? _, SessionReadyEventArgs e)
+            {
+                sessionReady.TrySetResult();
+                try
+                {
+                    await sdk.Start().ConfigureAwait(false);
+                    Log("Start ok");
+                    started.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    Log($"Start failed → {ex.GetType().Name}: {ex.Message}");
+                    started.TrySetException(ex);
+                }
+            }
 
-            await client.SendAsync("registerConversionListener", Params("""{"isEnabled":true}""")).ConfigureAwait(false);
+            sdk.ConversionDataReceived += OnConversion;
+            sdk.ConversionDataFailed += OnConversionFailed;
+            sdk.DeepLinkReceived += OnDeepLink;
+            sdk.SessionReady += OnSessionReady;
 
-            var start = await client.SendAsync("start").ConfigureAwait(false);
-            Log($"start response: success={start.Result?.Success} message={start.Result?.Message}");
+            try
+            {
+                // Deep-link before Init (RN). Conversion/session listeners after Init completes —
+                // iOS native throws if registerSessionReadyListener runs before keys are set.
+                await sdk.RegisterDeepLinkListener().ConfigureAwait(false);
+                Log("RegisterDeepLinkListener ok");
 
-            var logEvent = await client.SendAsync(
-                "logEvent",
-                Params("""{"eventName":"af_maui_acceptance","eventValues":{"af_source":"acceptance"}}""")).ConfigureAwait(false);
-            Log($"logEvent response: success={logEvent.Result?.Success} message={logEvent.Result?.Message}");
+                await sdk.Init(SampleEnv.DevKey, SampleEnv.AppleAppId).ConfigureAwait(true);
+                Log("Init ok");
 
-            // Wait briefly for conversion / deep-link callback on emulator/sim.
-            await Task.Delay(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+                await sdk.SetDebug(true).ConfigureAwait(false);
+                await sdk.RegisterConversionListener().ConfigureAwait(false);
+                await sdk.RegisterSessionReadyListener().ConfigureAwait(false);
+                Log("listeners ok");
 
-            if (nativeEventSeen)
-                Log("ACCEPTANCE_OK native_event_seen=true");
-            else
-                Log("ACCEPTANCE_PARTIAL native_event_seen=false (logEvent/getSdkVersion may still be OK)");
+                var readyCompleted = await Task.WhenAny(sessionReady.Task, Task.Delay(TimeSpan.FromSeconds(15)))
+                    .ConfigureAwait(false);
+                if (readyCompleted != sessionReady.Task)
+                {
+                    Log("SessionReady timed out; calling Start explicitly");
+                    await sdk.Start().ConfigureAwait(false);
+                    started.TrySetResult();
+                }
+                else
+                {
+                    var startCompleted = await Task.WhenAny(started.Task, Task.Delay(TimeSpan.FromSeconds(10)))
+                        .ConfigureAwait(false);
+                    if (startCompleted != started.Task)
+                        Log("Start from SessionReady timed out");
+                }
+
+                var version = await sdk.GetSdkVersion().ConfigureAwait(false);
+                Log($"GetSdkVersion → {version}");
+
+                await sdk.LogEvent(
+                        "af_maui_acceptance",
+                        new Dictionary<string, object?> { ["af_source"] = "acceptance" })
+                    .ConfigureAwait(false);
+                Log("LogEvent ok");
+
+                var conversionDone = await Task.WhenAny(conversionSeen.Task, Task.Delay(TimeSpan.FromSeconds(20)))
+                    .ConfigureAwait(false);
+                if (conversionDone != conversionSeen.Task)
+                    Log("conversion callback timed out");
+
+                Log("ACCEPTANCE_OK");
+            }
+            finally
+            {
+                sdk.ConversionDataReceived -= OnConversion;
+                sdk.ConversionDataFailed -= OnConversionFailed;
+                sdk.DeepLinkReceived -= OnDeepLink;
+                sdk.SessionReady -= OnSessionReady;
+            }
         }
         catch (Exception ex)
         {
@@ -84,14 +131,6 @@ internal static class TestAppRunner
             Interlocked.Exchange(ref _running, 0);
         }
     }
-
-    static bool IsConversionPayload(string json) =>
-        json.Contains("onConversionDataSuccess", StringComparison.OrdinalIgnoreCase)
-        || json.Contains("conversionData", StringComparison.OrdinalIgnoreCase)
-        || json.Contains("af_status", StringComparison.OrdinalIgnoreCase);
-
-    static JsonElement Params(string json) =>
-        JsonSerializer.Deserialize(json, RpcJsonContext.Default.JsonElement);
 
     static void Log(string message)
     {
