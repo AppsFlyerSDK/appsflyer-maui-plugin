@@ -38,6 +38,8 @@ local.properties
 *.aab
 *.ap_
 *.dex
+# Gradle module outputs (shim unit tests / AAR intermediates)
+native/android/**/build/
 
 ## Xcode / iOS
 xcuserdata/
