@@ -27,7 +27,7 @@ internal sealed class MauiShimAndroidRpcBridge
 
     private sealed class ApplicationContextProvider : Object, AppsFlyerMauiShim.IContextProvider
     {
-        public Context? Context => Application.Context;
+        public Context? Context => global::Android.App.Application.Context;
     }
 
     private sealed class JsonCallback : Object, AppsFlyerMauiShim.IJsonCallback

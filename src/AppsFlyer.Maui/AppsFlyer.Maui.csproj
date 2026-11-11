@@ -9,10 +9,17 @@
     <Description>AppsFlyer SDK for .NET MAUI (Android and iOS) via the SDK 7 RPC bridge.</Description>
     <IsPackable>true</IsPackable>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <!-- Resolves Microsoft.Maui.* on platform TFMs for UseAppsFlyer / lifecycle. -->
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <EnableDefaultMauiItems>false</EnableDefaultMauiItems>
+    <SkipValidateMauiImplicitPackageReferences>true</SkipValidateMauiImplicitPackageReferences>
     <!-- androidx.tracing (AF Android SDK graph) declares minSdk 23. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
     <!-- iOS 15.0+: AppsFlyerRPC uses Swift concurrency; min 13 weak-links libswift_Concurrency and SIGSEGVs (spike). -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <!-- net10.0 hosts the shared facade for unit tests; platform APIs are gated at call sites. -->
+    <NoWarn Condition="'$(TargetFramework)' == 'net10.0'">$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
@@ -33,9 +40,44 @@
     <None Include="Platforms\iOS\**\*" />
   </ItemGroup>
 
-  <!-- Phase-1 sample exercises RpcClient before a public facade exists. -->
+  <!-- Phase-1 sample / Core tests exercise internals before a public facade exists. -->
   <ItemGroup>
     <InternalsVisibleTo Include="AppsFlyer.Maui.Samples.AppsFlyerTestApp" />
+    <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
+  </ItemGroup>
+
+  <!-- Align AndroidX with MAUI 10.0.110 + Bindings.Android / Play Integrity (same pins as sample). -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <PackageReference Include="Xamarin.AndroidX.Fragment" Version="1.9.0" />
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Collection.Jvm" Version="1.6.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
+  </ItemGroup>
+
+  <!-- Regenerate RpcMap before compile. Skip design-time to avoid IDE loops. -->
+  <Target Name="RunRpcCodegen" BeforeTargets="BeforeCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_RpcCodegenProject>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\tools\RpcCodegen\RpcCodegen.csproj'))</_RpcCodegenProject>
+      <_RpcSchema>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\schema\appsflyer-plugins-rpc-schema.json'))</_RpcSchema>
+      <_RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_RepoRoot>
+      <!-- Prefer ~/.dotnet over DOTNET_ROOT=/usr/local/share/dotnet (host without the pinned SDK). -->
+      <_DotNetRoot Condition="Exists('$(HOME)/.dotnet/dotnet')">$(HOME)/.dotnet</_DotNetRoot>
+      <_DotNetRoot Condition="'$(_DotNetRoot)' == '' and '$(DOTNET_ROOT)' != ''">$(DOTNET_ROOT)</_DotNetRoot>
+      <_DotNetExe Condition="'$(_DotNetRoot)' != ''">$(_DotNetRoot)/dotnet</_DotNetExe>
+      <_DotNetExe Condition="'$(_DotNetExe)' == ''">dotnet</_DotNetExe>
+      <_RpcCodegenEnv Condition="'$(_DotNetRoot)' != ''">DOTNET_ROOT=$(_DotNetRoot);PATH=$(_DotNetRoot)%3A$(PATH)</_RpcCodegenEnv>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_DotNetExe)&quot; run --project &quot;$(_RpcCodegenProject)&quot; -c $(Configuration) --no-launch-profile -- &quot;$(_RpcSchema)&quot;"
+          WorkingDirectory="$(_RepoRoot)"
+          EnvironmentVariables="$(_RpcCodegenEnv)"
+          StandardOutputImportance="low" />
+  </Target>
 
 </Project>
