@@ -22,6 +22,10 @@ make run-android       # or: make run-ios
 
 Sample app: `samples/AppsFlyerTestApp`. Credentials stay in `.env` (gitignored); build emits `SampleEnv.g.cs`.
 
+## Docs
+
+- [API reference](Docs/MAUI_API.md)
+
 ## Layout
 
 | Path | Role |
