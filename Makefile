@@ -30,7 +30,8 @@ SMOKE_LOGS := artifacts/smoke
 SMOKE_WAIT = for _ in $$(seq 1 $(SMOKE_TIMEOUT)); do grep -q 'AF_SMOKE RESULT=' "$$log" && break; sleep 1; done; \
 	grep -o 'AF_SMOKE .*' "$$log" | tr -d '\r' || true; \
 	grep -q 'AF_SMOKE RESULT=PASS' "$$log" || { echo "Smoke failed or no RESULT within $(SMOKE_TIMEOUT)s (full log: $$log)"; exit 1; }
-ROSLYNATOR := $(HOME)/.dotnet/tools/roslynator
+# Local tool from .config/dotnet-tools.json (pinned); restore before use.
+ROSLYNATOR := $(DOTNET) tool run roslynator
 # Ubuntu CI has no android/ios workloads; AppsFlyer.Maui.csproj honors AFCiNet10.
 CI_PROPS := -p:AFCiNet10=true
 ROSLYNATOR_IGNORE := CA1859 CA1861 CA1873 CA2016 CA1822 SYSLIB1045 RCS1110 RCS1163 RCS1021
@@ -138,11 +139,11 @@ smoke-ios: $(if $(SKIP_BUILD),,sample-ios) ios-sim ## Smoke test on iOS simulato
 update-schema: ## Pull the RPC schema into schema/ (the next build regenerates RpcMap; run make test after)
 	@bash tools/RpcCodegen/update-schema.sh
 
-alinter: ## Lint C# with Roslynator style + sample (installs CLI if missing; https://github.com/dotnet/roslynator)
-	@test -x "$(ROSLYNATOR)" || $(DOTNET) tool install -g roslynator.dotnet.cli
+alinter: ## Lint C# with Roslynator style + sample (pinned via .config/dotnet-tools.json; https://github.com/dotnet/roslynator)
+	$(DOTNET) tool restore
 	# ignore-compiler-diagnostics: multi-TFM + bindings confuse Roslynator's compile; make build already owns CS*.
 	# ignored-diagnostics: CA perf / GeneratedRegex / lifecycle unused params / binding-obj namespace noise.
-	"$(ROSLYNATOR)" analyze $(SLN) \
+	$(ROSLYNATOR) analyze $(SLN) \
 		--exclude '**/Generated/**' '**/obj/**' \
 		--ignore-compiler-diagnostics \
 		--ignored-diagnostics $(ROSLYNATOR_IGNORE) \
@@ -150,8 +151,8 @@ alinter: ## Lint C# with Roslynator style + sample (installs CLI if missing; htt
 
 # Branch CI without Android/iOS SDKs (GH runs these as three parallel jobs).
 ci-lint: ## CI lint: Roslynator on net10.0 projects
-	@test -x "$(ROSLYNATOR)" || $(DOTNET) tool install -g roslynator.dotnet.cli
-	"$(ROSLYNATOR)" analyze \
+	$(DOTNET) tool restore
+	$(ROSLYNATOR) analyze \
 		src/AppsFlyer.Maui/AppsFlyer.Maui.csproj \
 		tests/AppsFlyer.Maui.Tests/AppsFlyer.Maui.Tests.csproj \
 		tools/RpcCodegen/RpcCodegen.csproj \
