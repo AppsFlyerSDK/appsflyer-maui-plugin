@@ -40,3 +40,4 @@ unzip -q _zips/AppsFlyerRPC-static.xcframework.zip -d rpc-static/
 - `AppsFlyerLib.xcframework.zip` unpacks to a **static** XCFramework (`current ar archive`). Prefer this over `AppsFlyerLib-Dynamic.xcframework.zip`.
 - RPC static zip: `AppsFlyerRPC-static.xcframework.zip` → `AppsFlyerRPC.xcframework`.
 - Skip Strict / Dynamic assets for the shipping binding.
+- `frameworks/_zips/` is gitignored.

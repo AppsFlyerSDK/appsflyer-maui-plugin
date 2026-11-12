@@ -1,8 +1,8 @@
 # API reference
 
-Public surface of the AppsFlyer .NET MAUI plugin (`AppsFlyer.Maui`), built on the SDK 7 RPC bridge.
+Public surface of the AppsFlyer .NET MAUI plugin (`AppsFlyer.Maui`), built on the AppsFlyerSDK 7 RPC bridge.
 
-Namespace: `AppsFlyer.Maui`. Entry points: `MauiAppBuilder.UseAppsFlyer`, `AppsFlyerSdk.Default`, platform facades `sdk.Android` / `sdk.iOS`.
+Namespace: `AppsFlyer.Maui`. Entry points: `MauiAppBuilder.UseAppsFlyer`, `AppsFlyerSDK.Default`, platform facades `AppsFlyerSDK.Android` / `AppsFlyerSDK.iOS`.
 
 - [API reference](#api-reference)
 - [Android and iOS APIs](#android-and-ios-apis)
@@ -25,7 +25,7 @@ Namespace: `AppsFlyer.Maui`. Entry points: `MauiAppBuilder.UseAppsFlyer`, `AppsF
   - [LogLocation](#loglocation)
   - [AnonymizeUser](#anonymizeuser)
   - [GetAppsFlyerUID](#getappsflyeruid)
-  - [GetSdkVersion](#getsdkversion)
+  - [GetAppsFlyerSDK.ersion](#getAppsFlyerSDK.ersion)
   - [SetHost](#sethost)
   - [GetHostName / GetHostPrefix](#gethostname--gethostprefix)
   - [User PII helpers](#user-pii-helpers)
@@ -90,15 +90,15 @@ Namespace: `AppsFlyer.Maui`. Entry points: `MauiAppBuilder.UseAppsFlyer`, `AppsF
 Recommended call order matches React Native's 7.0 RPC flow. C# events carry payloads; `Register*Listener` only wires the native RPC listeners.
 
 1. `builder.UseAppsFlyer()` in `MauiProgram` (lifecycle + DI only; does not init or start).
-2. Resolve or use `AppsFlyerSdk.Default`.
-3. Subscribe to `DeepLinkReceived`, `ConversionDataReceived` / `ConversionDataFailed`, and `SessionReady` **before** starting init if you must not miss early callbacks.
-4. `await sdk.RegisterDeepLinkListener()` — call this *before* `Init`, on **both** platforms.
-5. `await sdk.Init(devKey, appId)` — pass Apple app id on iOS; unused on Android but safe to pass always. **Await Init** before conversion/session listeners: iOS native throws if `registerSessionReadyListener` runs before `devKey` / `appleAppID` are set.
-6. `await sdk.SetDebug(true)` — maps to RPC `enableDebug`. Can also run before `Init` if you want earlier logs.
-7. `await sdk.RegisterConversionListener()`.
+2. Resolve or use `AppsFlyerAppsFlyerSDK.Default`.
+3. Subscribe to `DeepLinkReceived`, `ConversionDataReceived` / `ConversionDataFailed`, and `SessionReady` **before** starting init. A late first subscriber still gets the last missed payload per event, but only the last one.
+4. `await AppsFlyerSDK.RegisterDeepLinkListener()` — call this *before* `Init`, on **both** platforms.
+5. `await AppsFlyerSDK.Init(devKey, appId)` — pass Apple app id on iOS; unused on Android but safe to pass always. **Await Init** before conversion/session listeners: iOS native throws if `registerSessionReadyListener` runs before `devKey` / `appleAppID` are set.
+6. `await AppsFlyerSDK.SetDebug(true)` — maps to RPC `enableDebug`. Can also run before `Init` if you want earlier logs.
+7. `await AppsFlyerSDK.RegisterConversionListener()`.
 8. Optional `SetCustomerUserId` / other pre-start config if those values must attach to the install.
-9. `await sdk.RegisterSessionReadyListener()`.
-10. Inside the `SessionReady` C# handler: collect consent / ATT if required, then `await sdk.Start()`.
+9. `await AppsFlyerSDK.RegisterSessionReadyListener()`.
+10. Inside the `SessionReady` C# handler: collect consent / ATT if required, then `await AppsFlyerSDK.Start()`.
 
 `RegisterDeepLinkListener` is the one listener that goes *before* `Init`. Conversion and session-ready go *after* `Init` completes (unlike RN's fire-and-forget Promise dispatch, MAUI/iOS must wait for keys).
 
@@ -120,9 +120,9 @@ public static class MauiProgram
 }
 
 // Later (for example in App startup or a page):
-var sdk = AppsFlyerSdk.Default;
+var AppsFlyerSDK = AppsFlyerAppsFlyerSDK.Default;
 
-sdk.DeepLinkReceived += (_, e) =>
+AppsFlyerSDK.DeepLinkReceived += (_, e) =>
 {
     var dl = e.DeepLink;
     if (dl.Status == DeepLinkStatus.Found && dl.ClickEvent is not null)
@@ -132,24 +132,24 @@ sdk.DeepLinkReceived += (_, e) =>
     }
 };
 
-sdk.ConversionDataReceived += (_, e) =>
+AppsFlyerSDK.ConversionDataReceived += (_, e) =>
 {
     foreach (var kv in e.Data)
         Console.WriteLine($"{kv.Key}={kv.Value}");
 };
 
-sdk.SessionReady += async (_, _) =>
+AppsFlyerSDK.SessionReady += async (_, _) =>
 {
-    // await sdk.SetConsentData(...); // if needed, before start
-    await sdk.Start();
+    // await AppsFlyerSDK.SetConsentData(...); // if needed, before start
+    await AppsFlyerSDK.Start();
 };
 
-await sdk.RegisterDeepLinkListener();
-await sdk.Init("K2***********99", "id41*****44"); // appId required on iOS
-await sdk.SetDebug(true);
-await sdk.RegisterConversionListener();
-// await sdk.SetCustomerUserId("some_user_id"); // if needed, before start
-await sdk.RegisterSessionReadyListener();
+await AppsFlyerSDK.RegisterDeepLinkListener();
+await AppsFlyerSDK.Init("K2***********99", "id41*****44"); // appId required on iOS
+await AppsFlyerSDK.SetDebug(true);
+await AppsFlyerSDK.RegisterConversionListener();
+// await AppsFlyerSDK.SetCustomerUserId("some_user_id"); // if needed, before start
+await AppsFlyerSDK.RegisterSessionReadyListener();
 ```
 
 **Why the order matters:**
@@ -164,11 +164,7 @@ await sdk.RegisterSessionReadyListener();
 
 ### UseAppsFlyer
 
-`MauiAppBuilder.UseAppsFlyer(Action<AppsFlyerSdk>? configure = null)` registers `AppsFlyerSdk.Default` in DI, wires the MAUI main-thread event dispatcher by default, configures `Default` early (so lifecycle hooks work before first resolve), and attaches platform lifecycle RPCs. It does **not** call `Init` or `Start`, and there is no `AppsFlyerOptions` type.
-
-| parameter | type | description |
-| --------- | ---- | ----------- |
-| configure | `Action<AppsFlyerSdk>?` | Optional hook after host wiring (for example subscribe events early). |
+`MauiAppBuilder.UseAppsFlyer()` registers `AppsFlyerAppsFlyerSDK.Default` in DI, wires the MAUI main-thread event dispatcher by default, configures `Default` early (so lifecycle hooks work before first resolve), and attaches platform lifecycle RPCs. It takes no parameters and does **not** call `Init` or `Start`. To subscribe to events early, use `AppsFlyerAppsFlyerSDK.Default` right after `UseAppsFlyer()`.
 
 *Example:* see [Initialization flow](#initialization-flow).
 
@@ -191,7 +187,7 @@ Throws if `devKey` is null/whitespace, or if `appId` is missing when the current
 *Example:*
 
 ```csharp
-await AppsFlyerSdk.Default.Init("K2***********99", "id41*****44");
+await AppsFlyerSDK.Default.Init("K2***********99", "id41*****44");
 ```
 
 ---
@@ -200,7 +196,7 @@ await AppsFlyerSdk.Default.Init("K2***********99", "id41*****44");
 
 `Task Start(bool awaitResponse = false, CancellationToken cancellationToken = default)`
 
-Starts the native SDK session. Call from a `SessionReady` handler after `RegisterSessionReadyListener`. Do not treat start as "chained off Init completion" if you still need consent / ATT first; wait for `SessionReady`, apply consent, then start.
+Starts the native sdk session. Call from a `SessionReady` handler after `RegisterSessionReadyListener`. Do not treat start as "chained off Init completion" if you still need consent / ATT first; wait for `SessionReady`, apply consent, then start.
 
 | parameter | type | description |
 | --------- | ---- | ----------- |
@@ -210,16 +206,16 @@ Starts the native SDK session. Call from a `SessionReady` handler after `Registe
 *Example:*
 
 ```csharp
-sdk.SessionReady += async (_, _) =>
+AppsFlyerSDK.SessionReady += async (_, _) =>
 {
-    await sdk.SetConsentData(new ConsentData(isUserSubjectToGdpr: false));
-    await sdk.Start();
+    await AppsFlyerSDK.SetConsentData(new ConsentData(isUserSubjectToGdpr: false));
+    await AppsFlyerSDK.Start();
 };
 
-await sdk.RegisterDeepLinkListener();
-var initTask = sdk.Init("K2***********99", "id41*****44");
-_ = sdk.RegisterConversionListener();
-_ = sdk.RegisterSessionReadyListener();
+await AppsFlyerSDK.RegisterDeepLinkListener();
+var initTask = AppsFlyerSDK.Init("K2***********99", "id41*****44");
+_ = AppsFlyerSDK.RegisterConversionListener();
+_ = AppsFlyerSDK.RegisterSessionReadyListener();
 await initTask;
 ```
 
@@ -236,7 +232,7 @@ Maps to RPC `enableDebug`. Call as early as possible (before or right after `Ini
 | enabled | bool | true to enable native debug logs |
 
 ```csharp
-await sdk.SetDebug(true);
+await AppsFlyerSDK.SetDebug(true);
 ```
 
 ---
@@ -248,8 +244,8 @@ await sdk.SetDebug(true);
 Wires the native deep-link RPC listener. Call **before** `Init` on both platforms. Payloads arrive on `DeepLinkReceived`.
 
 ```csharp
-sdk.DeepLinkReceived += (_, e) => { /* ... */ };
-await sdk.RegisterDeepLinkListener();
+AppsFlyerSDK.DeepLinkReceived += (_, e) => { /* ... */ };
+await AppsFlyerSDK.RegisterDeepLinkListener();
 ```
 
 ---
@@ -261,8 +257,8 @@ await sdk.RegisterDeepLinkListener();
 Wires the native conversion-data RPC listener. Call **synchronously after** starting `Init` (do not wait for `Init` to complete first). Payloads arrive on `ConversionDataReceived` / `ConversionDataFailed`.
 
 ```csharp
-var initTask = sdk.Init(devKey, appId);
-_ = sdk.RegisterConversionListener();
+var initTask = AppsFlyerSDK.Init(devKey, appId);
+_ = AppsFlyerSDK.RegisterConversionListener();
 await initTask;
 ```
 
@@ -275,8 +271,8 @@ await initTask;
 Wires the native session-ready RPC listener. Call **synchronously after** starting `Init`, same rule as conversion. When `SessionReady` fires, call `Start` (after consent / ATT if needed).
 
 ```csharp
-sdk.SessionReady += async (_, _) => await sdk.Start();
-_ = sdk.RegisterSessionReadyListener();
+AppsFlyerSDK.SessionReady += async (_, _) => await AppsFlyerSDK.Start();
+_ = AppsFlyerSDK.RegisterSessionReadyListener();
 ```
 
 ---
@@ -291,10 +287,10 @@ Records an in-app event.
 | --------- | ---- | ----------- |
 | eventName | string | Event name (AppsFlyer limit: 45 characters) |
 | eventValues | dictionary? | optional event values |
-| awaitResponse | bool | When true, wait for native completion (server round-trip). Default false (accepted onto SDK queue). |
+| awaitResponse | bool | When true, wait for native completion (server round-trip). Default false (accepted onto AppsFlyerSDK.queue). |
 
 ```csharp
-await sdk.LogEvent(
+await AppsFlyerSDK.LogEvent(
     "af_add_to_cart",
     new Dictionary<string, object?>
     {
@@ -319,7 +315,7 @@ Sets your custom user id for cross-reference in AppsFlyer reports. Call before `
 | customerId | string | Your user id |
 
 ```csharp
-await sdk.SetCustomerUserId("some_user_id");
+await AppsFlyerSDK.SetCustomerUserId("some_user_id");
 ```
 
 ---
@@ -328,15 +324,15 @@ await sdk.SetCustomerUserId("some_user_id");
 
 `Task Stop(bool shouldStop = true, CancellationToken cancellationToken = default)`
 
-Stops (or resumes) SDK communication for privacy / opt-out scenarios. Default `shouldStop` is **true** (unlike RN's documented default of false).
+Stops (or resumes) sdk communication for privacy / opt-out scenarios. Default `shouldStop` is **true** (unlike RN's documented default of false).
 
 | parameter | type | description |
 | --------- | ---- | ----------- |
 | shouldStop | bool | true to stop; false to resume. Default true. |
 
 ```csharp
-await sdk.Stop(true);
-await sdk.Stop(false); // resume
+await AppsFlyerSDK.Stop(true);
+await AppsFlyerSDK.Stop(false); // resume
 ```
 
 ---
@@ -352,7 +348,7 @@ Sets the OneLink ID used as the base for user invite links. Call during init, be
 | oneLinkId | string | OneLink template id |
 
 ```csharp
-await sdk.SetAppInviteOneLink("abcd");
+await AppsFlyerSDK.SetAppInviteOneLink("abcd");
 ```
 
 ---
@@ -368,7 +364,7 @@ Partner / extra data map. Use only when an integration guide requires it.
 | customData | dictionary | Additional key/value data |
 
 ```csharp
-await sdk.SetAdditionalData(new Dictionary<string, object?>
+await AppsFlyerSDK.SetAdditionalData(new Dictionary<string, object?>
 {
     ["val1"] = "data1",
     ["val2"] = false,
@@ -389,7 +385,7 @@ ESP domains that wrap your deeplinks and must be resolved. Prefer calling during
 | urls | IEnumerable&lt;string&gt; | ESP domains |
 
 ```csharp
-await sdk.SetResolveDeepLinkURLs(new[] { "click.esp-domain.com" });
+await AppsFlyerSDK.SetResolveDeepLinkURLs(new[] { "click.esp-domain.com" });
 ```
 
 ---
@@ -405,7 +401,7 @@ Branded / custom OneLink domains. Prefer calling during initialization.
 | domains | IEnumerable&lt;string&gt; | Branded domains |
 
 ```csharp
-await sdk.SetOneLinkCustomDomain(new[] { "click.mybrand.com" });
+await AppsFlyerSDK.SetOneLinkCustomDomain(new[] { "click.mybrand.com" });
 ```
 
 ---
@@ -421,7 +417,7 @@ ISO 4217 currency code for in-app purchases (default USD).
 | currencyCode | string | Three-letter code |
 
 ```csharp
-await sdk.SetCurrencyCode("GBP");
+await AppsFlyerSDK.SetCurrencyCode("GBP");
 ```
 
 ---
@@ -438,7 +434,7 @@ Manually log a location.
 | longitude | double | Longitude |
 
 ```csharp
-await sdk.LogLocation(32.0853, 34.7818);
+await AppsFlyerSDK.LogLocation(32.0853, 34.7818);
 ```
 
 ---
@@ -454,7 +450,7 @@ Anonymize (or restore) user data collection.
 | shouldAnonymize | bool | true to anonymize |
 
 ```csharp
-await sdk.AnonymizeUser(true);
+await AppsFlyerSDK.AnonymizeUser(true);
 ```
 
 ---
@@ -466,19 +462,19 @@ await sdk.AnonymizeUser(true);
 Returns the AppsFlyer UID.
 
 ```csharp
-var uid = await sdk.GetAppsFlyerUID();
+var uid = await AppsFlyerSDK.GetAppsFlyerUID();
 ```
 
 ---
 
-### GetSdkVersion
+### GetSDKVersion
 
-`Task<string?> GetSdkVersion(CancellationToken cancellationToken = default)`
+`Task<string?> GetSDKVersion(CancellationToken cancellationToken = default)`
 
-Returns the native SDK version string.
+Returns the native AppsFlyerSDK.version string.
 
 ```csharp
-var version = await sdk.GetSdkVersion();
+var version = await AppsFlyerSDK.GetSDKVersion();
 ```
 
 ---
@@ -495,7 +491,7 @@ Overrides the AppsFlyer host / prefix (for example regional endpoints).
 | hostPrefixName | string? | optional prefix |
 
 ```csharp
-await sdk.SetHost("appsflyer.com", "myprefix");
+await AppsFlyerSDK.SetHost("appsflyer.com", "myprefix");
 ```
 
 ---
@@ -505,11 +501,11 @@ await sdk.SetHost("appsflyer.com", "myprefix");
 `Task<string?> GetHostName(...)`  
 `Task<string?> GetHostPrefix(...)`
 
-Read back the configured host name / prefix. On this plugin these live on the **shared** `AppsFlyerSdk` facade (RN documents them under Android-only).
+Read back the configured host name / prefix. On this plugin these live on the **shared** `AppsFlyerSDK facade (RN documents them under Android-only).
 
 ```csharp
-var host = await sdk.GetHostName();
-var prefix = await sdk.GetHostPrefix();
+var host = await AppsFlyerSDK.GetHostName();
+var prefix = await AppsFlyerSDK.GetHostPrefix();
 ```
 
 ---
@@ -526,12 +522,12 @@ var prefix = await sdk.GetHostPrefix();
 | ClearUserPii | `()` |
 
 ```csharp
-await sdk.SetUserEmail("user@example.com");
-await sdk.SetUserPhone("1", "5551234567");
-await sdk.SetUserFirstName("Ada");
-await sdk.SetUserLastName("Lovelace");
-await sdk.SetUserFbLoginId("fb_login_id");
-await sdk.ClearUserPii();
+await AppsFlyerSDK.SetUserEmail("user@example.com");
+await AppsFlyerSDK.SetUserPhone("1", "5551234567");
+await AppsFlyerSDK.SetUserFirstName("Ada");
+await AppsFlyerSDK.SetUserLastName("Lovelace");
+await AppsFlyerSDK.SetUserFbLoginId("fb_login_id");
+await AppsFlyerSDK.ClearUserPii();
 ```
 
 ---
@@ -554,8 +550,8 @@ Builds a user-invite OneLink URL. On Android the facade sets `awaitResponse: tru
 | UserParams | IReadOnlyDictionary&lt;string, string&gt;? | Extra params |
 
 ```csharp
-await sdk.SetAppInviteOneLink("abcd");
-var link = await sdk.GenerateInviteLink(new InviteLinkOptions
+await AppsFlyerSDK.SetAppInviteOneLink("abcd");
+var link = await AppsFlyerSDK.GenerateInviteLink(new InviteLinkOptions
 {
     Channel = "email",
     Campaign = "summer",
@@ -573,7 +569,7 @@ var link = await sdk.GenerateInviteLink(new InviteLinkOptions
 Logs a user-invite event after a successful share.
 
 ```csharp
-await sdk.LogInvite("email", new Dictionary<string, string> { ["af_referrer_customer_id"] = "user_42" });
+await AppsFlyerSDK.LogInvite("email", new Dictionary<string, string> { ["af_referrer_customer_id"] = "user_42" });
 ```
 
 ---
@@ -585,7 +581,7 @@ await sdk.LogInvite("email", new Dictionary<string, string> { ["af_referrer_cust
 Logs a cross-promotion impression.
 
 ```csharp
-await sdk.LogCrossPromoteImpression("com.example.other", "xpromo");
+await AppsFlyerSDK.LogCrossPromoteImpression("com.example.other", "xpromo");
 ```
 
 ---
@@ -597,7 +593,7 @@ await sdk.LogCrossPromoteImpression("com.example.other", "xpromo");
 Logs cross-promotion click and opens the store.
 
 ```csharp
-await sdk.LogAndOpenStore("com.example.other", "xpromo");
+await AppsFlyerSDK.LogAndOpenStore("com.example.other", "xpromo");
 ```
 
 ---
@@ -609,7 +605,7 @@ await sdk.LogAndOpenStore("com.example.other", "xpromo");
 Restricts partner sharing. Pass partner identifiers per AppsFlyer docs (for example `"all"`).
 
 ```csharp
-await sdk.SetSharingFilterForPartners(new[] { "all" });
+await AppsFlyerSDK.SetSharingFilterForPartners(new[] { "all" });
 ```
 
 ---
@@ -621,7 +617,7 @@ await sdk.SetSharingFilterForPartners(new[] { "all" });
 Sends partner-specific data.
 
 ```csharp
-await sdk.SetPartnerData("partner_id", new Dictionary<string, object?> { ["key"] = "value" });
+await AppsFlyerSDK.SetPartnerData("partner_id", new Dictionary<string, object?> { ["key"] = "value" });
 ```
 
 ---
@@ -640,7 +636,7 @@ Validates and logs an in-app purchase. Returns the RPC result `JsonElement` (pla
 | TransactionId | string? | iOS StoreKit transaction id |
 
 ```csharp
-var result = await sdk.ValidateAndLogInAppPurchase(
+var result = await AppsFlyerSDK.ValidateAndLogInAppPurchase(
     new PurchaseDetails
     {
         ProductId = "sku_premium",
@@ -659,7 +655,7 @@ var result = await sdk.ValidateAndLogInAppPurchase(
 Maps to RPC `updateServerUninstallToken`. Pass the FCM / APNs token used for uninstall measurement.
 
 ```csharp
-await sdk.UpdateUninstallToken("device_push_token");
+await AppsFlyerSDK.UpdateUninstallToken("device_push_token");
 ```
 
 ---
@@ -671,7 +667,7 @@ await sdk.UpdateUninstallToken("device_push_token");
 JSON path keys used to extract a deep link from push payloads.
 
 ```csharp
-await sdk.AddPushNotificationDeepLinkPath(new[] { "af", "deep_link" });
+await AppsFlyerSDK.AddPushNotificationDeepLinkPath(new[] { "af", "deep_link" });
 ```
 
 ---
@@ -683,7 +679,7 @@ await sdk.AddPushNotificationDeepLinkPath(new[] { "af", "deep_link" });
 When a deep-link URL contains the substring `contains`, appends the given parameters.
 
 ```csharp
-await sdk.AppendParametersToDeepLinkingURL(
+await AppsFlyerSDK.AppendParametersToDeepLinkingURL(
     "myonelink.com",
     new Dictionary<string, string> { ["is_retargeting"] = "true" });
 ```
@@ -697,7 +693,7 @@ await sdk.AppendParametersToDeepLinkingURL(
 Disables collection of advertising identifiers when `disable` is true.
 
 ```csharp
-await sdk.SetDisableAdvertisingIdentifiers(true);
+await AppsFlyerSDK.SetDisableAdvertisingIdentifiers(true);
 ```
 
 ---
@@ -709,7 +705,7 @@ await sdk.SetDisableAdvertisingIdentifiers(true);
 Enables TCF (Transparency and Consent Framework) data collection.
 
 ```csharp
-await sdk.EnableTCFDataCollection(true);
+await AppsFlyerSDK.EnableTCFDataCollection(true);
 ```
 
 ---
@@ -728,7 +724,7 @@ Sends DMA / GDPR-style consent flags. Prefer calling before `Start` when require
 | HasConsentForAdStorage | bool? | Consent for ad storage |
 
 ```csharp
-await sdk.SetConsentData(new ConsentData(
+await AppsFlyerSDK.SetConsentData(new ConsentData(
     isUserSubjectToGdpr: true,
     hasConsentForDataUsage: true,
     hasConsentForAdsPersonalization: false,
@@ -744,7 +740,7 @@ await sdk.SetConsentData(new ConsentData(
 Logs ad revenue.
 
 ```csharp
-await sdk.LogAdRevenue(
+await AppsFlyerSDK.LogAdRevenue(
     monetizationNetwork: "admob",
     mediationNetwork: "ironsource",
     currencyIso4217Code: "USD",
@@ -761,7 +757,7 @@ await sdk.LogAdRevenue(
 Minimum seconds between sessions.
 
 ```csharp
-await sdk.SetMinTimeBetweenSessions(10);
+await AppsFlyerSDK.SetMinTimeBetweenSessions(10);
 ```
 
 ---
@@ -773,7 +769,7 @@ await sdk.SetMinTimeBetweenSessions(10);
 Sets a custom install id when your integration requires it.
 
 ```csharp
-await sdk.SetInstallId("custom-install-id");
+await AppsFlyerSDK.SetInstallId("custom-install-id");
 ```
 
 ---
@@ -785,7 +781,7 @@ await sdk.SetInstallId("custom-install-id");
 Deep-link resolution timeout (native units; typically milliseconds). Call early in init.
 
 ```csharp
-await sdk.SetDeepLinkTimeout(3000);
+await AppsFlyerSDK.SetDeepLinkTimeout(3000);
 ```
 
 ---
@@ -797,7 +793,7 @@ await sdk.SetDeepLinkTimeout(3000);
 Enables Facebook deferred app links handling when integrated.
 
 ```csharp
-await sdk.EnableFacebookDeferredApplinks(true);
+await AppsFlyerSDK.EnableFacebookDeferredApplinks(true);
 ```
 
 ---
@@ -806,7 +802,7 @@ await sdk.EnableFacebookDeferredApplinks(true);
 
 `Task PerformDeepLinking(string url, bool? shouldTriggerSession = null, CancellationToken cancellationToken = default)`
 
-Resolves / processes a deep-link URL via the SDK. Shared facade method on MAUI (RN lists this under Android-only).
+Resolves / processes a deep-link URL via the AppsFlyerSDK. Shared facade method on MAUI (RN lists this under Android-only).
 
 | parameter | type | description |
 | --------- | ---- | ----------- |
@@ -814,7 +810,7 @@ Resolves / processes a deep-link URL via the SDK. Shared facade method on MAUI (
 | shouldTriggerSession | bool? | optional session trigger |
 
 ```csharp
-await sdk.PerformDeepLinking("https://click.mybrand.com/abc");
+await AppsFlyerSDK.PerformDeepLinking("https://click.mybrand.com/abc");
 ```
 
 ---
@@ -824,27 +820,27 @@ await sdk.PerformDeepLinking("https://click.mybrand.com/abc");
 `Task<bool> IsSessionReady(...)`  
 `Task<bool> IsStopped(...)`
 
-Query whether the session-ready signal has been received, or whether the SDK is currently stopped. `IsStopped` is on the shared facade here (RN documents it under Android-only).
+Query whether the session-ready signal has been received, or whether the AppsFlyerSDK is currently stopped. `IsStopped` is on the shared facade here (RN documents it under Android-only).
 
 ```csharp
-if (await sdk.IsSessionReady())
-    await sdk.Start();
+if (await AppsFlyerSDK.IsSessionReady())
+    await AppsFlyerSDK.Start();
 
-var stopped = await sdk.IsStopped();
+var stopped = await AppsFlyerSDK.IsStopped();
 ```
 
 ---
 
 ## Android-only APIs
 
-Access via `AppsFlyerSdk.Default.Android` (or an injected `AppsFlyerSdk`). Throws `PlatformNotSupportedException` off Android.
+Access via `AppsFlyerSDK.Default.Android` (or an injected `AppsFlyerSDK`). Throws `PlatformNotSupportedException` off Android.
 
 ### SetCollectAndroidID
 
 `Task SetCollectAndroidID(bool isCollect, ...)`
 
 ```csharp
-await sdk.Android.SetCollectAndroidID(false);
+await AppsFlyerSDK.Android.SetCollectAndroidID(false);
 ```
 
 ### SetAndroidIdData / SetImeiData / SetOaidData
@@ -852,9 +848,9 @@ await sdk.Android.SetCollectAndroidID(false);
 Manual device identifiers when your privacy / OEM flow requires them.
 
 ```csharp
-await sdk.Android.SetAndroidIdData("android_id");
-await sdk.Android.SetImeiData("imei");
-await sdk.Android.SetOaidData("oaid");
+await AppsFlyerSDK.Android.SetAndroidIdData("android_id");
+await AppsFlyerSDK.Android.SetImeiData("imei");
+await AppsFlyerSDK.Android.SetOaidData("oaid");
 ```
 
 ### SetDisableNetworkData
@@ -862,7 +858,7 @@ await sdk.Android.SetOaidData("oaid");
 `Task SetDisableNetworkData(bool isDisable, ...)`
 
 ```csharp
-await sdk.Android.SetDisableNetworkData(true);
+await AppsFlyerSDK.Android.SetDisableNetworkData(true);
 ```
 
 ### DisableAppSetId
@@ -870,14 +866,14 @@ await sdk.Android.SetDisableNetworkData(true);
 `Task DisableAppSetId(...)`
 
 ```csharp
-await sdk.Android.DisableAppSetId();
+await AppsFlyerSDK.Android.DisableAppSetId();
 ```
 
 ### GetOutOfStore / SetOutOfStore
 
 ```csharp
-await sdk.Android.SetOutOfStore("other");
-var source = await sdk.Android.GetOutOfStore();
+await AppsFlyerSDK.Android.SetOutOfStore("other");
+var source = await AppsFlyerSDK.Android.GetOutOfStore();
 ```
 
 ### GetAttributionId
@@ -887,7 +883,7 @@ var source = await sdk.Android.GetOutOfStore();
 Facebook attribution id when available.
 
 ```csharp
-var attributionId = await sdk.Android.GetAttributionId();
+var attributionId = await AppsFlyerSDK.Android.GetAttributionId();
 ```
 
 ### IsPreInstalledApp
@@ -895,7 +891,7 @@ var attributionId = await sdk.Android.GetAttributionId();
 `Task<bool> IsPreInstalledApp(...)`
 
 ```csharp
-var preinstalled = await sdk.Android.IsPreInstalledApp();
+var preinstalled = await AppsFlyerSDK.Android.IsPreInstalledApp();
 ```
 
 ### SetLogLevel
@@ -905,7 +901,7 @@ var preinstalled = await sdk.Android.IsPreInstalledApp();
 Native Android log level string (for example `"DEBUG"`). Prefer `SetDebug` for typical apps.
 
 ```csharp
-await sdk.Android.SetLogLevel("DEBUG");
+await AppsFlyerSDK.Android.SetLogLevel("DEBUG");
 ```
 
 ### SetIsUpdate
@@ -913,7 +909,7 @@ await sdk.Android.SetLogLevel("DEBUG");
 `Task SetIsUpdate(bool isUpdate, ...)`
 
 ```csharp
-await sdk.Android.SetIsUpdate(true);
+await AppsFlyerSDK.Android.SetIsUpdate(true);
 ```
 
 ### SetAppId
@@ -923,7 +919,7 @@ await sdk.Android.SetIsUpdate(true);
 Sets the Android application id when you need to override detection.
 
 ```csharp
-await sdk.Android.SetAppId("com.example.app");
+await AppsFlyerSDK.Android.SetAppId("com.example.app");
 ```
 
 ### SetPreinstallAttribution
@@ -931,7 +927,7 @@ await sdk.Android.SetAppId("com.example.app");
 `Task SetPreinstallAttribution(string mediaSource, string? campaign = null, string? siteId = null, ...)`
 
 ```csharp
-await sdk.Android.SetPreinstallAttribution("oem_partner", campaign: "preload", siteId: "site_1");
+await AppsFlyerSDK.Android.SetPreinstallAttribution("oem_partner", campaign: "preload", siteId: "site_1");
 ```
 
 ### LogSession
@@ -941,7 +937,7 @@ await sdk.Android.SetPreinstallAttribution("oem_partner", campaign: "preload", s
 Manually log a session.
 
 ```csharp
-await sdk.Android.LogSession();
+await AppsFlyerSDK.Android.LogSession();
 ```
 
 ### SendPushNotificationData
@@ -951,7 +947,7 @@ await sdk.Android.LogSession();
 Android push open attribution. (iOS uses `HandlePushNotification` instead.)
 
 ```csharp
-await sdk.Android.SendPushNotificationData(
+await AppsFlyerSDK.Android.SendPushNotificationData(
     campaign: "push_campaign",
     pid: "media_source",
     isRetargeting: true);
@@ -959,20 +955,20 @@ await sdk.Android.SendPushNotificationData(
 
 ### CollectDataFromLauncherActivity
 
-**Internal.** Wired by `UseAppsFlyer` on Android `OnCreate`. Do not call from app code.
+**Internal.** Wired by `UseAppsFlyer` on Android `OnCreate` of the launcher activity only, however it was started (launcher icon or deep link). Do not call from app code.
 
 ---
 
 ## iOS-only APIs
 
-Access via `AppsFlyerSdk.Default.iOS`. Throws `PlatformNotSupportedException` off iOS.
+Access via `AppsFlyerAppsFlyerSDK.Default.iOS`. Throws `PlatformNotSupportedException` off iOS.
 
 ### SetDisableCollectASA
 
 `Task SetDisableCollectASA(bool disable, ...)`
 
 ```csharp
-await sdk.iOS.SetDisableCollectASA(true);
+await AppsFlyerSDK.iOS.SetDisableCollectASA(true);
 ```
 
 ### SetDisableAppleAdsAttribution
@@ -980,7 +976,7 @@ await sdk.iOS.SetDisableCollectASA(true);
 `Task SetDisableAppleAdsAttribution(bool disable, ...)`
 
 ```csharp
-await sdk.iOS.SetDisableAppleAdsAttribution(true);
+await AppsFlyerSDK.iOS.SetDisableAppleAdsAttribution(true);
 ```
 
 ### SetDisableIDFVCollection
@@ -988,14 +984,14 @@ await sdk.iOS.SetDisableAppleAdsAttribution(true);
 `Task SetDisableIDFVCollection(bool disable, ...)`
 
 ```csharp
-await sdk.iOS.SetDisableIDFVCollection(true);
+await AppsFlyerSDK.iOS.SetDisableIDFVCollection(true);
 ```
 
 ### SetUseReceiptValidationSandbox / SetUseUninstallSandbox
 
 ```csharp
-await sdk.iOS.SetUseReceiptValidationSandbox(true);
-await sdk.iOS.SetUseUninstallSandbox(true);
+await AppsFlyerSDK.iOS.SetUseReceiptValidationSandbox(true);
+await AppsFlyerSDK.iOS.SetUseUninstallSandbox(true);
 ```
 
 ### SetDisableSKAdNetwork
@@ -1003,7 +999,7 @@ await sdk.iOS.SetUseUninstallSandbox(true);
 `Task SetDisableSKAdNetwork(bool disable, ...)`
 
 ```csharp
-await sdk.iOS.SetDisableSKAdNetwork(true);
+await AppsFlyerSDK.iOS.SetDisableSKAdNetwork(true);
 ```
 
 ### SetCurrentDeviceLanguage
@@ -1011,7 +1007,7 @@ await sdk.iOS.SetDisableSKAdNetwork(true);
 `Task SetCurrentDeviceLanguage(string language, ...)`
 
 ```csharp
-await sdk.iOS.SetCurrentDeviceLanguage("en-US");
+await AppsFlyerSDK.iOS.SetCurrentDeviceLanguage("en-US");
 ```
 
 ### SetShouldCollectDeviceName
@@ -1019,7 +1015,7 @@ await sdk.iOS.SetCurrentDeviceLanguage("en-US");
 `Task SetShouldCollectDeviceName(bool collect, ...)`
 
 ```csharp
-await sdk.iOS.SetShouldCollectDeviceName(false);
+await AppsFlyerSDK.iOS.SetShouldCollectDeviceName(false);
 ```
 
 ### HandlePushNotification
@@ -1029,7 +1025,7 @@ await sdk.iOS.SetShouldCollectDeviceName(false);
 iOS push open / deep-link handling from a payload map.
 
 ```csharp
-await sdk.iOS.HandlePushNotification(pushPayload);
+await AppsFlyerSDK.iOS.HandlePushNotification(pushPayload);
 ```
 
 ### SetFacebookDeferredAppLink
@@ -1037,7 +1033,7 @@ await sdk.iOS.HandlePushNotification(pushPayload);
 `Task SetFacebookDeferredAppLink(string? url, ...)`
 
 ```csharp
-await sdk.iOS.SetFacebookDeferredAppLink("https://fb.me/...");
+await AppsFlyerSDK.iOS.SetFacebookDeferredAppLink("https://fb.me/...");
 ```
 
 ### Lifecycle hooks (internal)
@@ -1056,7 +1052,7 @@ Wired automatically by `UseAppsFlyer`; do not call from app code:
 
 ### C# events
 
-Subscribe on `AppsFlyerSdk` for payloads. Call the public `Register*Listener` methods to wire native RPC listeners ([Initialization flow](#initialization-flow)); unregistration RPCs are [not exposed](#not-exposed). Unsubscribe with `-=` in C# when you no longer need the handler.
+Subscribe on `AppsFlyerAppsFlyerSDK. for payloads. Call the public `Register*Listener` methods to wire native RPC listeners ([Initialization flow](#initialization-flow)); unregistration RPCs are [not exposed](#not-exposed). Unsubscribe with `-=` in C# when you no longer need the handler. If an event fires while it has no subscriber, the plugin keeps the last payload and delivers it once to the first handler you add, so a late subscriber still gets the conversion data.
 
 | event | args | description |
 | ----- | ---- | ----------- |
@@ -1066,22 +1062,22 @@ Subscribe on `AppsFlyerSdk` for payloads. Call the public `Register*Listener` me
 | SessionReady | `SessionReadyEventArgs` | Native session-ready signal; call `Start` from here |
 
 ```csharp
-sdk.ConversionDataReceived += (_, e) =>
+AppsFlyerSDK.ConversionDataReceived += (_, e) =>
 {
     if (e.Data.TryGetValue("af_status", out var status))
         Console.WriteLine(status);
 };
 
-sdk.ConversionDataFailed += (_, e) =>
+AppsFlyerSDK.ConversionDataFailed += (_, e) =>
     Console.WriteLine(e.Error ?? e.Message ?? "conversion failed");
 
-sdk.DeepLinkReceived += (_, e) =>
+AppsFlyerSDK.DeepLinkReceived += (_, e) =>
 {
     var dl = e.DeepLink;
     Console.WriteLine($"status={dl.Status} error={dl.Error}");
 };
 
-sdk.SessionReady += async (_, _) => await sdk.Start();
+AppsFlyerSDK.SessionReady += async (_, _) => await AppsFlyerSDK.Start();
 ```
 
 When `UseAppsFlyer` is used, C# event handlers run on the MAUI main thread by default.
@@ -1098,10 +1094,10 @@ When `UseAppsFlyer` is used, C# event handlers run on the MAUI main thread by de
 
 Read values from `ClickEvent` by key. Do not rely on convenience getters that may be removed; dictionary access is the stable surface.
 
-Common keys (when present): `deep_link_value`, `deep_link_sub1`…`deep_link_sub10`, `media_source`, `campaign`, `is_deferred`, and other OneLink / attribution fields returned by the native SDK.
+Common keys (when present): `deep_link_value`, `deep_link_sub1`…`deep_link_sub10`, `media_source`, `campaign`, `is_deferred`, and other OneLink / attribution fields returned by the native AppsFlyerSDK.
 
 ```csharp
-sdk.DeepLinkReceived += (_, e) =>
+AppsFlyerSDK.DeepLinkReceived += (_, e) =>
 {
     var dl = e.DeepLink;
     if (dl.Status != DeepLinkStatus.Found || dl.ClickEvent is null)
@@ -1137,14 +1133,14 @@ RPC failures surface as `AppsFlyerException` with:
 
 | member | type | description |
 | ------ | ---- | ----------- |
-| Kind | `AppsFlyerExceptionKind` | `Protocol` or `Sdk` |
+| Kind | `AppsFlyerExceptionKind` | `Protocol` or `AppsFlyerSDK. |
 | Code | int? | Optional native / protocol code |
 | Message | string | Error message |
 
 ```csharp
 try
 {
-    await sdk.Init(devKey, appId);
+    await AppsFlyerSDK.Init(devKey, appId);
 }
 catch (AppsFlyerException ex)
 {
