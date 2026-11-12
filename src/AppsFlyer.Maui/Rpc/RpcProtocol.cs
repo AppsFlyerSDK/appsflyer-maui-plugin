@@ -90,12 +90,13 @@ internal partial class RpcJsonContext : JsonSerializerContext;
 /// </summary>
 internal static class RpcResolver
 {
-    // al: named transforms that change string values; missing/identity schema names fall through to `return value`
+    // al: named transforms that change string values; unknown names fall through (ValueMap often covers mediation)
     private static readonly Dictionary<string, Func<string, string>> Transforms =
         new(StringComparer.Ordinal)
         {
             ["androidLogLevel"] = s => s.ToUpperInvariant(),
             ["androidPurchaseType"] = s => s == "oneTimePurchase" ? "one_time_purchase" : s,
+            ["iosPurchaseType"] = s => s == "one_time_purchase" ? "oneTimePurchase" : s,
             ["iosMediationNetwork"] = s => s.ToLowerInvariant() switch
             {
                 "custom_mediation" => "custom",

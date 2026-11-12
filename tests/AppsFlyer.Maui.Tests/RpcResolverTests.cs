@@ -141,8 +141,10 @@ public sealed class RpcResolverTests
         Assert.True(result["b"]!.GetValue<bool>());
     }
 
+    // Intentional: ValueMap is applied first; unknown Transform names pass the string through
+    // (e.g. androidMediationNetwork relies on ValueMap, with pass-through on miss).
     [Fact]
-    public void Unknown_transform_passes_value_through()
+    public void Unknown_transform_passes_value_through_after_valueMap()
     {
         var result = RpcResolver.ApplyMappings(
             new JsonObject { ["v"] = "verbose" },

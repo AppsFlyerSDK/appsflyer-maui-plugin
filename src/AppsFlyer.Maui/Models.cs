@@ -1,5 +1,4 @@
 using System.Text.Json;
-using AppsFlyer.Maui.Internal;
 
 namespace AppsFlyer.Maui;
 
@@ -154,7 +153,9 @@ public sealed class DeepLink
         if (obj.ValueKind != JsonValueKind.Object)
             return null;
 
-        var map = RpcJson.ToDictionary(obj);
+        var map = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var prop in obj.EnumerateObject())
+            map[prop.Name] = prop.Value.Clone();
 
         // Some wires put is_deferred next to deepLink rather than inside it.
         if (!map.ContainsKey("is_deferred") && data.TryGetProperty("is_deferred", out var deferred))
