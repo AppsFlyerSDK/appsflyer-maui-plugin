@@ -5,6 +5,9 @@
 	<!-- Required for modern full-screen (no letterboxing) on iPhone. -->
 	<key>UILaunchScreen</key>
 	<dict/>
+	<!-- Required for ATTrackingManager before AppsFlyer Start. -->
+	<key>NSUserTrackingUsageDescription</key>
+	<string>This identifier will be used to deliver personalized ads to you.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIDeviceFamily</key>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="AppsFlyer.Maui.Samples.AppsFlyerTestApp.ItemPage"
+             BackgroundColor="#FFFFFF">
+
+    <Grid RowDefinitions="*,Auto">
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Padding="0,0,0,24">
+                <Image x:Name="HeroImage"
+                       Aspect="AspectFill"
+                       HeightRequest="300"
+                       BackgroundColor="#F2F2F2" />
+                <VerticalStackLayout Padding="20" Spacing="6">
+                    <Label x:Name="NameLabel"
+                           FontSize="28"
+                           FontAttributes="Bold"
+                           TextColor="#1A1A1A" />
+                    <Label x:Name="InfoLabel"
+                           FontSize="15"
+                           TextColor="#666666" />
+                    <HorizontalStackLayout Spacing="12" Margin="0,14,0,0" VerticalOptions="Center">
+                        <Label x:Name="OldPriceLabel"
+                               FontSize="18"
+                               TextColor="#999999"
+                               TextDecorations="Strikethrough"
+                               IsVisible="False"
+                               VerticalOptions="Center" />
+                        <Label x:Name="PriceLabel"
+                               FontSize="26"
+                               FontAttributes="Bold"
+                               TextColor="#008000"
+                               VerticalOptions="Center" />
+                        <Border x:Name="DiscountBadge"
+                                BackgroundColor="#E53935"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 6"
+                                Padding="8,3"
+                                IsVisible="False"
+                                VerticalOptions="Center">
+                            <Label x:Name="DiscountLabel"
+                                   TextColor="#FFFFFF"
+                                   FontSize="12"
+                                   FontAttributes="Bold" />
+                        </Border>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <Border Grid.Row="1"
+                Stroke="#EEEEEE"
+                StrokeThickness="1"
+                StrokeShape="Rectangle"
+                BackgroundColor="#FFFFFF"
+                Padding="16,16,16,28">
+            <Button Text="Add to cart"
+                    Clicked="OnAddClicked"
+                    BackgroundColor="#2089DC"
+                    TextColor="#FFFFFF"
+                    FontSize="17"
+                    FontAttributes="Bold"
+                    CornerRadius="14"
+                    HeightRequest="52" />
+        </Border>
+    </Grid>
+</ContentPage>

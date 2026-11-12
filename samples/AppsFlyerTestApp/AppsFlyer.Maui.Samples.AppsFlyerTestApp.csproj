@@ -4,12 +4,10 @@
     <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>AppsFlyer.Maui.Samples.AppsFlyerTestApp</RootNamespace>
-    <AssemblyName>AppsFlyer.Maui.Samples.AppsFlyerTestApp</AssemblyName>
-    <ApplicationId>com.appsflyer.maui.sample.testapp</ApplicationId>
-    <ApplicationTitle>AppsFlyer Test App</ApplicationTitle>
+    <!-- Match Xamarin sample app IDs already registered under the shared test DevKey. -->
+    <ApplicationId Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">com.appsflyer.xamarinsample</ApplicationId>
+    <ApplicationId Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">com.appsflyer.Sample-NuGet-Xamarin</ApplicationId>
+    <ApplicationTitle>The AppsFlyer Shop!</ApplicationTitle>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <!-- androidx.tracing (via AF Android SDK deps) declares minSdk 23. -->
@@ -26,18 +24,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#512BD4" />
-    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#512BD4" BaseSize="128,128" />
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
+    <MauiImage Include="Resources\Images\*" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
-    <!-- Align AndroidX with MAUI 10.0.110 Glide/Fragment 1.9 + LiveData.Core 2.11 (avoids NU1107 / R8 duplicate FragmentKt). -->
-    <PackageReference Include="Xamarin.AndroidX.Fragment" Version="1.9.0" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" Version="2.11.0.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
   </ItemGroup>
 
   <ItemGroup>
