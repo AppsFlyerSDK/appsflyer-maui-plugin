@@ -33,7 +33,8 @@ SMOKE_WAIT = for _ in $$(seq 1 $(SMOKE_TIMEOUT)); do grep -q 'AF_SMOKE RESULT=' 
 ROSLYNATOR := $(HOME)/.dotnet/tools/roslynator
 
 .PHONY: help restore build test pack sample-android sample-ios \
-	android-device ios-sim run-android run-ios smoke-android smoke-ios clean update-schema alinter
+	android-device ios-sim run-android run-ios smoke-android smoke-ios clean update-schema \
+	alinter ci ci-lint ci-build ci-test
 
 help: ## Show this help menu
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -141,8 +142,35 @@ alinter: ## Lint C# with Roslynator style + sample (installs CLI if missing; htt
 	"$(ROSLYNATOR)" analyze $(SLN) \
 		--exclude '**/Generated/**' '**/obj/**' \
 		--ignore-compiler-diagnostics \
-		--ignored-diagnostics CA1859 CA1861 CA1873 CA2016 SYSLIB1045 RCS1110 RCS1163 \
+		--ignored-diagnostics CA1859 CA1861 CA1873 CA2016 SYSLIB1045 RCS1110 RCS1163 RCS1021 \
 		--severity-level info
+
+# Branch CI without Android/iOS SDKs (GH runs these as three parallel jobs).
+ci-lint: ## CI lint: Roslynator on net10.0 projects
+	@test -x "$(ROSLYNATOR)" || $(DOTNET) tool install -g roslynator.dotnet.cli
+	"$(ROSLYNATOR)" analyze \
+		src/AppsFlyer.Maui/AppsFlyer.Maui.csproj \
+		tests/AppsFlyer.Maui.Tests/AppsFlyer.Maui.Tests.csproj \
+		tools/RpcCodegen/RpcCodegen.csproj \
+		--properties TargetFramework=net10.0 \
+		--exclude '**/Generated/**' '**/obj/**' \
+		--ignore-compiler-diagnostics \
+		--ignored-diagnostics CA1859 CA1861 CA1873 CA2016 SYSLIB1045 RCS1110 RCS1163 RCS1021 \
+		--severity-level info
+
+ci-build: ## CI build: AppsFlyer.Maui + RpcCodegen (net10.0)
+	$(DOTNET) build src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -c Release -f net10.0
+	$(DOTNET) build tools/RpcCodegen/RpcCodegen.csproj -c Release
+
+ci-test: ## CI test: C# unit tests (TRX under artifacts/test)
+	rm -rf artifacts/test
+	$(DOTNET) test tests/AppsFlyer.Maui.Tests \
+		-c Release \
+		--verbosity minimal \
+		--logger "trx;LogFileName=test-results.trx" \
+		--results-directory artifacts/test
+
+ci: ci-lint ci-build ci-test ## Local: lint, build, and test (net10.0)
 
 clean: ## Remove bin, obj, and pack artifacts
 	rm -rf artifacts

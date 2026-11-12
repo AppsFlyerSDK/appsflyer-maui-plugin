@@ -56,7 +56,7 @@ public sealed class RpcCallbackTaskTests
         var liveRegistrationSwitches = ContextSwitchesOnCancel(ct => RpcCallbackTask.Run("{}", (_, _) => { }, ct));
         var thrown = (Exception?)null;
         var abandonedRegistrationSwitches = ContextSwitchesOnCancel(ct =>
-            thrown = Record.Exception(() => _ = RpcCallbackTask.Run("{}", (_, _) => throw boom, ct)));
+            thrown = Record.Exception(() => { _ = RpcCallbackTask.Run("{}", (_, _) => throw boom, ct); }));
 
         Assert.Same(boom, thrown);
         Assert.True(liveRegistrationSwitches > 0);
