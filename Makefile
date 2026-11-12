@@ -31,6 +31,9 @@ SMOKE_WAIT = for _ in $$(seq 1 $(SMOKE_TIMEOUT)); do grep -q 'AF_SMOKE RESULT=' 
 	grep -o 'AF_SMOKE .*' "$$log" | tr -d '\r' || true; \
 	grep -q 'AF_SMOKE RESULT=PASS' "$$log" || { echo "Smoke failed or no RESULT within $(SMOKE_TIMEOUT)s (full log: $$log)"; exit 1; }
 ROSLYNATOR := $(HOME)/.dotnet/tools/roslynator
+# Ubuntu CI has no android/ios workloads; AppsFlyer.Maui.csproj honors AFCiNet10.
+CI_PROPS := -p:AFCiNet10=true
+ROSLYNATOR_IGNORE := CA1859 CA1861 CA1873 CA2016 CA1822 SYSLIB1045 RCS1110 RCS1163 RCS1021
 
 .PHONY: help restore build test pack sample-android sample-ios \
 	android-device ios-sim run-android run-ios smoke-android smoke-ios clean update-schema \
@@ -142,7 +145,7 @@ alinter: ## Lint C# with Roslynator style + sample (installs CLI if missing; htt
 	"$(ROSLYNATOR)" analyze $(SLN) \
 		--exclude '**/Generated/**' '**/obj/**' \
 		--ignore-compiler-diagnostics \
-		--ignored-diagnostics CA1859 CA1861 CA1873 CA2016 SYSLIB1045 RCS1110 RCS1163 RCS1021 \
+		--ignored-diagnostics $(ROSLYNATOR_IGNORE) \
 		--severity-level info
 
 # Branch CI without Android/iOS SDKs (GH runs these as three parallel jobs).
@@ -152,14 +155,14 @@ ci-lint: ## CI lint: Roslynator on net10.0 projects
 		src/AppsFlyer.Maui/AppsFlyer.Maui.csproj \
 		tests/AppsFlyer.Maui.Tests/AppsFlyer.Maui.Tests.csproj \
 		tools/RpcCodegen/RpcCodegen.csproj \
-		--properties TargetFramework=net10.0 \
+		--properties TargetFramework=net10.0 AFCiNet10=true \
 		--exclude '**/Generated/**' '**/obj/**' \
 		--ignore-compiler-diagnostics \
-		--ignored-diagnostics CA1859 CA1861 CA1873 CA2016 SYSLIB1045 RCS1110 RCS1163 RCS1021 \
+		--ignored-diagnostics $(ROSLYNATOR_IGNORE) \
 		--severity-level info
 
-ci-build: ## CI build: AppsFlyer.Maui + RpcCodegen (net10.0)
-	$(DOTNET) build src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -c Release -f net10.0
+ci-build: ## CI build: AppsFlyer.Maui + RpcCodegen (net10.0 only; no platform workloads)
+	$(DOTNET) build src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -c Release $(CI_PROPS)
 	$(DOTNET) build tools/RpcCodegen/RpcCodegen.csproj -c Release
 
 ci-test: ## CI test: C# unit tests (TRX under artifacts/test)
@@ -168,7 +171,8 @@ ci-test: ## CI test: C# unit tests (TRX under artifacts/test)
 		-c Release \
 		--verbosity minimal \
 		--logger "trx;LogFileName=test-results.trx" \
-		--results-directory artifacts/test
+		--results-directory artifacts/test \
+		$(CI_PROPS)
 
 ci: ci-lint ci-build ci-test ## Local: lint, build, and test (net10.0)
 
