@@ -1,4 +1,3 @@
 <metadata>
-  <!-- Keep the MAUI shim surface; bridge types bind from af-android-plugin-bridge. -->
   <attr path="/api/package[@name='com.appsflyer.maui']" name="managedName">AppsFlyer.Maui.Bindings.Android</attr>
 </metadata>

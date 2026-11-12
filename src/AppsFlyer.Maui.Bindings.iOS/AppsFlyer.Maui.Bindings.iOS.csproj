@@ -3,14 +3,7 @@
   <PropertyGroup>
     <!-- Pin iOS 26.0 platform pack to match Xcode 26.0.1 (newer packs need a newer Xcode). -->
     <TargetFramework>net10.0-ios26.0</TargetFramework>
-    <RootNamespace>AppsFlyer.Maui.Bindings.iOS</RootNamespace>
-    <AssemblyName>AppsFlyer.Maui.Bindings.iOS</AssemblyName>
-    <PackageId>AppsFlyer.Maui.Bindings.iOS</PackageId>
     <Description>Internal iOS bindings for AppsFlyer.Maui (AppsFlyerRPCBridge + XCFrameworks).</Description>
-    <IsPackable>true</IsPackable>
-    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <IsBindingProject>true</IsBindingProject>
     <NoBindingEmbedding>true</NoBindingEmbedding>
     <!-- AppsFlyerRPC uses Swift actors (AFRPCHandlerStateActor); concurrency runtime is OS-provided from iOS 15. -->
@@ -20,36 +13,21 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- PackageId.targets for NoBindingEmbedding consumers (NuGet build / buildTransitive). -->
-    <None Include="AppsFlyer.Maui.Bindings.iOS.targets" Pack="True" PackagePath="build/AppsFlyer.Maui.Bindings.iOS.targets" />
-    <None Include="AppsFlyer.Maui.Bindings.iOS.targets" Pack="True" PackagePath="buildTransitive/AppsFlyer.Maui.Bindings.iOS.targets" />
-  </ItemGroup>
-
-  <ItemGroup>
     <Compile Remove="ApiDefinition.cs" />
-    <Compile Remove="StructsAndEnums.cs" />
     <ObjcBindingApiDefinition Include="ApiDefinition.cs" />
-    <ObjcBindingCoreSource Include="StructsAndEnums.cs" />
   </ItemGroup>
 
-  <!--
-    Shared NativeReference metadata via targets (Kind=Static, ForceLoad, -ObjC).
-    Committed XCFrameworks under native/ios/frameworks/ (see native/ios/VERSIONS.md for refresh).
-  -->
-  <Import Project="AppsFlyer.Maui.Bindings.iOS.targets" />
+  <!-- Committed XCFrameworks (see native/ios/VERSIONS.md). This metadata lands in the packed
+       .resources.zip manifest, so NuGet consumers link the same way without extra targets. -->
   <ItemGroup>
-    <_NativeReference Include="..\..\native\ios\frameworks\lib\AppsFlyerLib.xcframework">
-      <_Id>$(_AppsFlyerLibId)</_Id>
+    <NativeReference Include="..\..\native\ios\frameworks\lib\AppsFlyerLib.xcframework;..\..\native\ios\frameworks\rpc-static\AppsFlyerRPC.xcframework">
+      <!-- Static ar archives inside XCFrameworks; Kind=Framework is for dylibs (dotnet/macios#20195). -->
+      <Kind>Static</Kind>
       <SmartLink>False</SmartLink>
       <ForceLoad>True</ForceLoad>
       <IsCxx>true</IsCxx>
-    </_NativeReference>
-    <_NativeReference Include="..\..\native\ios\frameworks\rpc-static\AppsFlyerRPC.xcframework">
-      <_Id>$(_AppsFlyerRpcId)</_Id>
-      <SmartLink>False</SmartLink>
-      <ForceLoad>True</ForceLoad>
-      <IsCxx>true</IsCxx>
-    </_NativeReference>
+      <LinkerFlags>-ObjC</LinkerFlags>
+    </NativeReference>
   </ItemGroup>
 
 </Project>

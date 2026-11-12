@@ -1,4 +1,4 @@
-using System.Text;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -9,65 +9,70 @@ internal static class Program
 {
     private const int ExpectedMethodCount = 84;
 
-    public static int Main(string[] args)
+    public static void Main()
     {
         var repoRoot = FindRepoRoot();
-        var schemaPath = args.Length > 0
-            ? Path.GetFullPath(args[0])
-            : Path.Combine(repoRoot, "schema", "appsflyer-plugins-rpc-schema.json");
+        Run(repoRoot, Path.Combine(repoRoot, "schema", "appsflyer-plugins-rpc-schema.json"));
+    }
 
+    internal static void Run(string repoRoot, string schemaPath, int expectedMethodCount = ExpectedMethodCount)
+    {
         var mauiGenerated = Path.Combine(repoRoot, "src", "AppsFlyer.Maui", "Generated");
 
         Directory.CreateDirectory(mauiGenerated);
 
-        if (!File.Exists(schemaPath))
-            throw new FileNotFoundException($"Schema not found: {schemaPath}");
-
         using var doc = JsonDocument.Parse(File.ReadAllText(schemaPath));
         var root = doc.RootElement;
-        var schemaVersion = root.GetProperty("schemaVersion").GetString()
-            ?? throw new InvalidOperationException("schemaVersion missing");
-        var methods = ParseMethods(root.GetProperty("methods"));
+        var schemaVersion = RequiredString(root, "schemaVersion", "schema");
+        var methods = ParseMethods(Required(root, "methods", "schema"));
 
-        SelfCheck(methods);
+        if (methods.Count != expectedMethodCount)
+            throw new InvalidOperationException($"Expected {expectedMethodCount} methods, got {methods.Count}");
 
         var notExposed = ReadNotExposed(repoRoot);
         var generated = methods
-            .Where(m => !HandExposed.Contains(m.Name) && !notExposed.Contains(m.Name))
+            .Where(m => !HandExposed.ContainsKey(m.Name) && !notExposed.Contains(m.Name))
             .ToList();
 
-        File.WriteAllText(Path.Combine(mauiGenerated, "RpcMap.g.cs"), GenerateRpcMap(methods, schemaVersion));
-        File.WriteAllText(
-            Path.Combine(mauiGenerated, "AppsFlyerSdk.Rpc.g.cs"),
-            GenerateFacades(schemaVersion, "AppsFlyerSdk", guard: null, generated.Where(m => m.Android is not null && m.Ios is not null)));
-        File.WriteAllText(
-            Path.Combine(mauiGenerated, "AndroidApi.Rpc.g.cs"),
-            GenerateFacades(schemaVersion, "AndroidApi", "EnsureAndroid", generated.Where(m => m.Android is not null && m.Ios is null)));
-        File.WriteAllText(
-            Path.Combine(mauiGenerated, "IosApi.Rpc.g.cs"),
-            GenerateFacades(schemaVersion, "IosApi", "EnsureIos", generated.Where(m => m.Android is null && m.Ios is not null)));
-        File.WriteAllText(
-            Path.Combine(mauiGenerated, "ExposedRpcMethods.g.cs"),
-            GenerateExposedRpcMethods(schemaVersion, HandExposed.Concat(generated.Select(m => m.Name))));
+        // Generate everything before writing anything, so a failure never leaves Generated/ half-updated.
+        var files = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["RpcMap.g.cs"] = GenerateRpcMap(methods, schemaVersion),
+            ["ExposedRpcMethods.g.cs"] = GenerateExposedRpcMethods(
+                schemaVersion,
+                HandExposed.Concat(generated.Select(m => KeyValuePair.Create(m.Name, $"{FacadeClass(m)}.{CsName(m)}")))),
+        };
+        foreach (var className in new[] { "AppsFlyerSdk", "AndroidApi", "IosApi" })
+            files[$"{className}.Rpc.g.cs"] = GenerateFacades(schemaVersion, className, generated.Where(m => FacadeClass(m) == className));
+
+        foreach (var (file, content) in files)
+            File.WriteAllText(Path.Combine(mauiGenerated, file), content.ReplaceLineEndings());
 
         Console.WriteLine($"RpcCodegen: wrote {methods.Count} methods (schema {schemaVersion}), {generated.Count} facades");
-        return 0;
     }
 
-    // Schema methods with a hand-written facade (custom models, lifecycle, listener wiring).
-    private static readonly HashSet<string> HandExposed =
-    [
-        "init",
-        "setPluginInfo",
-        "registerConversionListener",
-        "registerDeepLinkListener",
-        "registerSessionReadyListener",
-        "generateInviteLink",
-        "setConsentData",
-        "setDisableAdvertisingIdentifiers",
-        "updateServerUninstallToken",
-        "validateAndLogInAppPurchase",
-    ];
+    // Schema methods with a hand-written facade (custom models, lifecycle, listener wiring) → "Class.Method".
+    // FacadeCoverageTests reflects on each target; rename here when the C# method is renamed.
+    private static readonly Dictionary<string, string> HandExposed = new(StringComparer.Ordinal)
+    {
+        ["init"] = "AppsFlyerSdk.Init",
+        ["generateInviteLink"] = "AppsFlyerSdk.GenerateInviteLink",
+        ["setConsentData"] = "AppsFlyerSdk.SetConsentData",
+        ["setDisableAdvertisingIdentifiers"] = "AppsFlyerSdk.SetDisableAdvertisingIdentifiers",
+        ["updateServerUninstallToken"] = "AppsFlyerSdk.UpdateUninstallToken",
+        ["validateAndLogInAppPurchase"] = "AppsFlyerSdk.ValidateAndLogInAppPurchase",
+    };
+
+    private static string FacadeClass(MethodModel m) => (m.Android, m.Ios) switch
+    {
+        (not null, not null) => "AppsFlyerSdk",
+        (not null, null) => "AndroidApi",
+        (null, not null) => "IosApi",
+        _ => throw new UnreachableException($"{m.Name}: ParseMethods rejects methods with no platform"),
+    };
+
+    private static string CsName(MethodModel m) =>
+        NameOverrides.GetValueOrDefault(m.Name) ?? char.ToUpperInvariant(m.Name[0]) + m.Name[1..];
 
     // Pre-codegen public signatures the schema would shape differently; kept source-compatible.
     private static readonly Dictionary<string, string> NameOverrides = new()
@@ -88,13 +93,14 @@ internal static class Program
         ["stop.shouldStop"] = "bool shouldStop = true",
     };
 
-    // Called by UseAppsFlyer lifecycle hooks, not by app code.
+    // Called by UseAppsFlyer / Init, not by app code.
     private static readonly HashSet<string> InternalFacades =
     [
         "collectDataFromLauncherActivity",
         "continueUserActivity",
         "handleLaunchOptions",
         "handleOpenUrl",
+        "setPluginInfo",
     ];
 
     // NotExposedRpcMethods.cs stays the single source for intentional gaps (public list + coverage test).
@@ -105,45 +111,31 @@ internal static class Program
             .Select(m => m.Groups[1].Value)
             .ToHashSet(StringComparer.Ordinal);
 
-    private static string GenerateFacades(
-        string schemaVersion,
-        string className,
-        string? guard,
-        IEnumerable<MethodModel> methods)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("// <auto-generated />");
-        sb.AppendLine($"// schemaVersion {schemaVersion}");
-        sb.AppendLine("#nullable enable");
-        sb.AppendLine("using System.Text.Json;");
-        sb.AppendLine("using AppsFlyer.Maui.Internal;");
-        sb.AppendLine();
-        sb.AppendLine("namespace AppsFlyer.Maui;");
-        sb.AppendLine();
-        sb.AppendLine($"public sealed partial class {className}");
-        sb.AppendLine("{");
-        var first = true;
-        foreach (var m in methods)
+    private static string GenerateFacades(string schemaVersion, string className, IEnumerable<MethodModel> methods) => $$"""
+        // <auto-generated />
+        // schemaVersion {{schemaVersion}}
+        #nullable enable
+        using System.Text.Json;
+        using AppsFlyer.Maui.Internal;
+
+        namespace AppsFlyer.Maui;
+
+        public sealed partial class {{className}}
         {
-            if (!first)
-                sb.AppendLine();
-            first = false;
-            AppendFacade(sb, m, guard);
+        {{string.Join("\n\n", methods.Select(Facade))}}
         }
 
-        sb.AppendLine("}");
-        return sb.ToString();
-    }
+        """;
 
-    private static void AppendFacade(StringBuilder sb, MethodModel m, string? guard)
+    private static string Facade(MethodModel m)
     {
         var parameters = PublicParameters(m);
         var args = parameters.Count == 0
             ? "cancellationToken: cancellationToken"
-            : $"new {{ {string.Join(", ", parameters.Select(p => p.Name))} }}, cancellationToken";
-        var call = $"_bridge.InvokeAsync(\"{Esc(m.Name)}\", {args})";
-        var resultSchema = m.PublicApi.GetProperty("result");
-        var (returnType, body) = JsonType(resultSchema).Type switch
+            : $"RpcJson.Object({string.Join(", ", parameters.Select(p => $"({Lit(p.Name)}, {p.Name})"))}), cancellationToken";
+        var call = $"_bridge.InvokeAsync({Lit(m.Name)}, {args})";
+        var resultSchema = Required(m.PublicApi, "result", $"{m.Name}: publicApi");
+        var (returnType, body) = JsonType(resultSchema, $"{m.Name}: result").Type switch
         {
             "string" => ("async Task<string?>", $"RpcBridge.ReadString(await {call}.ConfigureAwait(false))"),
             "boolean" => ("async Task<bool>", $"RpcBridge.ReadBool(await {call}.ConfigureAwait(false))"),
@@ -151,58 +143,58 @@ internal static class Program
             var other => throw new InvalidOperationException($"{m.Name}: unsupported publicApi result '{other}'"),
         };
         var visibility = InternalFacades.Contains(m.Name) ? "internal" : "public";
-        var csName = NameOverrides.GetValueOrDefault(m.Name) ?? char.ToUpperInvariant(m.Name[0]) + m.Name[1..];
         var declarations = parameters
             .Select(p => p.Declaration)
             .Append("CancellationToken cancellationToken = default");
 
-        sb.AppendLine($"    {visibility} {returnType} {csName}({string.Join(", ", declarations)})");
-        sb.AppendLine("    {");
-        if (guard is not null)
-            sb.AppendLine($"        {guard}();");
-        sb.AppendLine($"        return {body};");
-        sb.AppendLine("    }");
+        return $$"""
+                {{visibility}} {{returnType}} {{CsName(m)}}({{string.Join(", ", declarations)}})
+                {
+                    return {{body}};
+                }
+            """;
     }
 
     private static List<(string Name, string Declaration)> PublicParameters(MethodModel m)
     {
-        var parameters = m.PublicApi.GetProperty("parameters");
-        if (!parameters.TryGetProperty("properties", out var props))
-            return [];
-
-        var required = parameters.TryGetProperty("required", out var req)
-            ? req.EnumerateArray().Select(r => r.GetString()!).ToHashSet(StringComparer.Ordinal)
-            : new HashSet<string>(StringComparer.Ordinal);
-
-        var list = props.EnumerateObject()
+        var required = m.PublicApi.GetProperty("parameters").TryGetProperty("required", out var req)
+            ? req.EnumerateArray().Select(r => r.GetString()).ToHashSet()
+            : [];
+        var list = PublicProperties(m.PublicApi, m.Name)
             .Select(p => (
                 p.Name,
                 ParamOverrides.GetValueOrDefault($"{m.Name}.{p.Name}")
-                    ?? Declare(p.Name, p.Value, required.Contains(p.Name))))
+                    ?? Declare(p.Name, p.Value, required.Contains(p.Name), $"{m.Name}: param '{p.Name}'")))
             .ToList();
 
         // C# needs optional parameters last; OrderBy is stable, so schema order holds otherwise.
         return [.. list.OrderBy(p => p.Item2.Contains(" = ", StringComparison.Ordinal))];
     }
 
-    private static string Declare(string name, JsonElement schema, bool required)
+    private static IEnumerable<JsonProperty> PublicProperties(JsonElement publicApi, string name) =>
+        Required(publicApi, "parameters", $"{name}: publicApi").TryGetProperty("properties", out var props)
+            ? props.EnumerateObject()
+            : [];
+
+    private static string Declare(string name, JsonElement schema, bool required, string where)
     {
-        var (jsonType, nullable) = JsonType(schema);
+        var (jsonType, nullable) = JsonType(schema, where);
         var type = jsonType switch
         {
             "string" => "string",
             "boolean" => "bool",
             "integer" => "int",
             "number" => "double",
-            "array" when JsonType(schema.GetProperty("items")).Type == "string" => "IEnumerable<string>",
+            "array" when JsonType(Required(schema, "items", where), $"{where} items").Type == "string" => "IEnumerable<string>",
             "object" => IsStringMap(schema) ? "IReadOnlyDictionary<string, string>" : "IReadOnlyDictionary<string, object?>",
-            _ => throw new InvalidOperationException($"param '{name}': unsupported publicApi type '{jsonType}'"),
+            _ => throw new InvalidOperationException($"{where}: unsupported publicApi type '{jsonType}'"),
         };
 
         if (required)
             return $"{type}{(nullable ? "?" : "")} {name}";
         if (jsonType == "boolean" && schema.TryGetProperty("default", out var d))
             return $"bool {name} = {(d.GetBoolean() ? "true" : "false")}";
+
         return $"{type}? {name} = null";
     }
 
@@ -213,17 +205,17 @@ internal static class Program
         && t.ValueKind == JsonValueKind.String
         && t.GetString() == "string";
 
-    private static (string Type, bool Nullable) JsonType(JsonElement schema)
+    private static (string Type, bool Nullable) JsonType(JsonElement schema, string where)
     {
         // fbLoginId: integer | numeric string — the string form carries both.
         if (schema.TryGetProperty("oneOf", out var oneOf))
         {
-            return oneOf.EnumerateArray().Any(o => JsonType(o).Type == "string")
+            return oneOf.EnumerateArray().Any(o => JsonType(o, where).Type == "string")
                 ? ("string", false)
-                : throw new InvalidOperationException($"unsupported oneOf: {schema}");
+                : throw new InvalidOperationException($"{where}: unsupported oneOf: {schema}");
         }
 
-        var type = schema.GetProperty("type");
+        var type = Required(schema, "type", where);
         if (type.ValueKind == JsonValueKind.String)
             return (type.GetString()!, false);
 
@@ -231,55 +223,44 @@ internal static class Program
         var nonNull = all.Where(t => t != "null").ToList();
         return nonNull.Count == 1
             ? (nonNull[0], all.Contains("null"))
-            : throw new InvalidOperationException($"unsupported union type: {type}");
+            : throw new InvalidOperationException($"{where}: unsupported union type: {type}");
     }
 
-    private static string GenerateExposedRpcMethods(string schemaVersion, IEnumerable<string> exposed)
-    {
-        var names = new SortedSet<string>(exposed, StringComparer.Ordinal);
-        var sb = new StringBuilder();
-        sb.AppendLine("// <auto-generated />");
-        sb.AppendLine($"// schemaVersion {schemaVersion}");
-        sb.AppendLine("#nullable enable");
-        sb.AppendLine("using System.Collections.Generic;");
-        sb.AppendLine();
-        sb.AppendLine("namespace AppsFlyer.Maui.Generated;");
-        sb.AppendLine();
-        sb.AppendLine("/// <summary>Schema methods with a facade (hand or generated). Coverage = Exposed ∪ NotExposed.</summary>");
-        sb.AppendLine("internal static class ExposedRpcMethods");
-        sb.AppendLine("{");
-        sb.AppendLine("    public static readonly HashSet<string> All = new(StringComparer.Ordinal)");
-        sb.AppendLine("    {");
-        foreach (var name in names)
+    private static JsonElement Required(JsonElement el, string key, string where) =>
+        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(key, out var v) && v.ValueKind != JsonValueKind.Null
+            ? v
+            : throw new InvalidOperationException($"{where}: missing '{key}'");
+
+    private static string RequiredString(JsonElement el, string key, string where) =>
+        Required(el, key, where) is { ValueKind: JsonValueKind.String } v && v.GetString() is { Length: > 0 } s
+            ? s
+            : throw new InvalidOperationException($"{where}: '{key}' must be a non-empty string");
+
+    private static string GenerateExposedRpcMethods(string schemaVersion, IEnumerable<KeyValuePair<string, string>> exposed) => $$"""
+        // <auto-generated />
+        // schemaVersion {{schemaVersion}}
+        #nullable enable
+        using System.Collections.Generic;
+
+        namespace AppsFlyer.Maui.Generated;
+
+        /// <summary>Schema method → C# facade ("Class.Method", hand or generated). Coverage = Exposed ∪ NotExposed.</summary>
+        internal static class ExposedRpcMethods
         {
-            sb.Append("        \"");
-            sb.Append(Esc(name));
-            sb.AppendLine("\",");
+            public static readonly IReadOnlyDictionary<string, string> All = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+        {{string.Join("\n", exposed.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"        [{Lit(kv.Key)}] = {Lit(kv.Value)},"))}}
+            };
         }
 
-        sb.AppendLine("    };");
-        sb.AppendLine("}");
-        return sb.ToString();
-    }
+        """;
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
-        // al: walk parents from cwd / assembly; fine for local + MSBuild Exec
-        var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (dir is not null)
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "AppsFlyer.Maui.sln"))
-                && Directory.Exists(Path.Combine(dir.FullName, "schema")))
+            if (File.Exists(Path.Combine(dir.FullName, "AppsFlyer.Maui.sln")))
                 return dir.FullName;
-            dir = dir.Parent;
-        }
-
-        var fromAsm = new DirectoryInfo(AppContext.BaseDirectory);
-        while (fromAsm is not null)
-        {
-            if (File.Exists(Path.Combine(fromAsm.FullName, "AppsFlyer.Maui.sln")))
-                return fromAsm.FullName;
-            fromAsm = fromAsm.Parent;
         }
 
         throw new InvalidOperationException("Could not locate repo root (AppsFlyer.Maui.sln).");
@@ -288,289 +269,160 @@ internal static class Program
     private static List<MethodModel> ParseMethods(JsonElement methodsEl)
     {
         var list = new List<MethodModel>();
+        var index = 0;
         foreach (var m in methodsEl.EnumerateArray())
         {
-            var name = m.GetProperty("name").GetString()
-                ?? throw new InvalidOperationException("method missing name");
-            var rpc = m.GetProperty("rpc");
-            var android = ParsePlatform(rpc, "android");
-            var ios = ParsePlatform(rpc, "ios");
+            var name = RequiredString(m, "name", $"methods[{index++}]");
+            var rpc = Required(m, "rpc", name);
+            var publicApi = Required(m, "publicApi", name);
+            var android = ParsePlatform(rpc, "android", name);
+            var ios = ParsePlatform(rpc, "ios", name);
+            if (android is null && ios is null)
+                throw new InvalidOperationException($"{name}: rpc has neither an android nor an ios method");
 
-            var mappings = m.TryGetProperty("mappings", out var maps) ? maps : default;
-            var androidMaps = ParseMappings(mappings, "android");
-            var iosMaps = ParseMappings(mappings, "ios");
+            var publicParams = PublicProperties(publicApi, name).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            var androidMaps = ParseMappings(m, "android", name, android, publicParams);
+            var iosMaps = ParseMappings(m, "ios", name, ios, publicParams);
 
-            // al: skip callbackMappings/events — EventRouter owns native→public; nothing reads them at runtime
-            list.Add(new MethodModel(name, android, ios, androidMaps, iosMaps, m.GetProperty("publicApi").Clone()));
+            // al: skip callbackMappings/events — RpcBridge.HandleNativeEventJson owns native→public; nothing reads them at runtime
+            list.Add(new MethodModel(name, android, ios, androidMaps, iosMaps, publicApi.Clone()));
         }
+
+        var duplicate = list.GroupBy(x => x.Name, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate is not null)
+            throw new InvalidOperationException($"{duplicate.Key}: duplicate method name in schema");
 
         list.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return list;
     }
 
-    private static PlatformModel? ParsePlatform(JsonElement rpc, string platform)
+    // rpc.<platform>: null (or absent) is the schema's "unsupported" marker; anything else must name a wire method.
+    private static PlatformModel? ParsePlatform(JsonElement rpc, string platform, string name)
     {
-        if (!rpc.TryGetProperty(platform, out var plat) || plat.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        if (!rpc.TryGetProperty(platform, out var plat) || plat.ValueKind == JsonValueKind.Null)
             return null;
 
-        // al: missing platform is usually rpc.ios/android = null; also treat absent/null method as unsupported
-        if (!plat.TryGetProperty("method", out var methodEl) || methodEl.ValueKind != JsonValueKind.String)
-            return null;
-
-        var wire = methodEl.GetString();
-        if (string.IsNullOrEmpty(wire))
-            return null;
-
-        // al: RequiredParams unread at runtime — SelfCheck pins wires/mappings only
-        return new PlatformModel(wire);
+        return new PlatformModel(RequiredString(plat, "method", $"{name}: rpc.{platform}"));
     }
 
-    private static IReadOnlyDictionary<string, MappingSpecModel> ParseMappings(JsonElement mappings, string platform)
+    private static IReadOnlyDictionary<string, MappingSpecModel> ParseMappings(
+        JsonElement method,
+        string platform,
+        string name,
+        PlatformModel? rpc,
+        IReadOnlySet<string> publicParams)
     {
         var result = new Dictionary<string, MappingSpecModel>(StringComparer.Ordinal);
-        if (mappings.ValueKind != JsonValueKind.Object)
+        if (!method.TryGetProperty("mappings", out var mappings)
+            || mappings.ValueKind == JsonValueKind.Null
+            || !mappings.TryGetProperty(platform, out var plat)
+            || plat.ValueKind == JsonValueKind.Null)
+        {
             return result;
-        if (!mappings.TryGetProperty(platform, out var plat) || plat.ValueKind != JsonValueKind.Object)
-            return result;
+        }
 
         foreach (var prop in plat.EnumerateObject())
         {
-            if (prop.Value.ValueKind != JsonValueKind.Object
-                || !prop.Value.TryGetProperty("from", out var from)
-                || from.ValueKind != JsonValueKind.String)
-                continue;
+            var entry = $"{name}: mappings.{platform}['{prop.Name}']";
+            if (rpc is null)
+                throw new InvalidOperationException($"{entry}: mapping for a platform whose rpc.{platform} is null");
 
-            string? path = null;
-            if (prop.Value.TryGetProperty("path", out var pathEl) && pathEl.ValueKind == JsonValueKind.String)
-                path = pathEl.GetString();
+            var from = RequiredString(prop.Value, "from", entry);
+            if (!publicParams.Contains(from))
+                throw new InvalidOperationException($"{entry}: 'from' names '{from}', which is not a publicApi parameter");
 
-            string? transform = null;
-            if (prop.Value.TryGetProperty("transform", out var trEl) && trEl.ValueKind == JsonValueKind.String)
-                transform = trEl.GetString();
-
-            Dictionary<string, string>? valueMap = null;
-            if (prop.Value.TryGetProperty("valueMap", out var vmEl) && vmEl.ValueKind == JsonValueKind.Object)
-            {
-                valueMap = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var vm in vmEl.EnumerateObject())
-                {
-                    if (vm.Value.ValueKind == JsonValueKind.String)
-                        valueMap[vm.Name] = vm.Value.GetString()!;
-                }
-
-                if (valueMap.Count == 0)
-                    valueMap = null;
-            }
-
-            result[prop.Name] = new MappingSpecModel(from.GetString()!, path, transform, valueMap);
+            var valueMap = prop.Value.TryGetProperty("valueMap", out var vm) && vm.EnumerateObject().Any()
+                ? vm.EnumerateObject().ToDictionary(v => v.Name, v => v.Value.GetString()!, StringComparer.Ordinal)
+                : null;
+            result[prop.Name] = new MappingSpecModel(from, OptionalString(prop.Value, "path"), OptionalString(prop.Value, "transform"), valueMap);
         }
 
         return result;
     }
 
-    private static void SelfCheck(IReadOnlyList<MethodModel> methods)
-    {
-        if (methods.Count != ExpectedMethodCount)
-            throw new InvalidOperationException($"Expected {ExpectedMethodCount} methods, got {methods.Count}");
+    private static string? OptionalString(JsonElement el, string key) =>
+        el.TryGetProperty(key, out var v) ? v.GetString() : null;
 
-        AssertWire(methods, "init", "init", "initialize");
-        AssertWire(methods, "enableDebug", "isDebug", "isDebug");
-        AssertWire(methods, "registerDeepLinkListener", "subscribeForDeepLink", "registerDeeplinkListener");
-        AssertWire(methods, "unregisterDeepLinkListener", "unsubscribeForDeepLink", null);
-        AssertWire(methods, "updateServerUninstallToken", "updateServerUninstallToken", "registerUninstall");
+    private static string GenerateRpcMap(IReadOnlyList<MethodModel> methods, string schemaVersion) => $$"""
+        // <auto-generated />
+        // schemaVersion {{schemaVersion}}
+        #nullable enable
+        using System.Collections.Generic;
 
-        AssertMapping(methods, "enableDebug", android: true, "/isDebug", "enabled", path: null);
-        AssertMapping(methods, "generateInviteLink", android: true, "/customerId", "parameters", path: "/referrerCustomerId");
-        AssertMapping(methods, "generateInviteLink", android: false, "/referrerCustomerId", "parameters", path: "/referrerCustomerId");
-        AssertMapping(methods, "setLogLevel", android: true, "/logLevel", "logLevel", path: null, transform: "androidLogLevel");
-    }
+        namespace AppsFlyer.Maui.Generated;
 
-    private static void AssertWire(
-        IReadOnlyList<MethodModel> methods,
-        string name,
-        string? android,
-        string? ios)
-    {
-        var m = methods.FirstOrDefault(x => x.Name == name)
-            ?? throw new InvalidOperationException($"Missing method '{name}' in schema");
-        var a = m.Android?.WireName;
-        var i = m.Ios?.WireName;
-        if (a != android || i != ios)
-            throw new InvalidOperationException(
-                $"Wire alias mismatch for '{name}': android={a ?? "null"} ios={i ?? "null"} (expected android={android ?? "null"} ios={ios ?? "null"})");
-    }
-
-    private static void AssertMapping(
-        IReadOnlyList<MethodModel> methods,
-        string name,
-        bool android,
-        string target,
-        string from,
-        string? path,
-        string? transform = null)
-    {
-        var m = methods.FirstOrDefault(x => x.Name == name)
-            ?? throw new InvalidOperationException($"Missing method '{name}'");
-        var maps = android ? m.AndroidMappings : m.IosMappings;
-        if (!maps.TryGetValue(target, out var spec)
-            || spec.From != from
-            || spec.Path != path
-            || spec.Transform != transform)
+        /// <summary>Schema-derived RPC wire map (public name → platform wire + transforms).</summary>
+        internal static class RpcMap
         {
-            throw new InvalidOperationException(
-                $"Mapping mismatch {name} {(android ? "android" : "ios")} {target}: got from={spec?.From} path={spec?.Path} transform={spec?.Transform}");
-        }
-    }
+            private static readonly IReadOnlyDictionary<string, MappingSpec> EmptyMaps =
+                new Dictionary<string, MappingSpec>();
 
-    private static string GenerateRpcMap(IReadOnlyList<MethodModel> methods, string schemaVersion)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("// <auto-generated />");
-        sb.AppendLine($"// schemaVersion {schemaVersion}");
-        sb.AppendLine("#nullable enable");
-        sb.AppendLine("using System.Collections.Generic;");
-        sb.AppendLine();
-        sb.AppendLine("namespace AppsFlyer.Maui.Generated;");
-        sb.AppendLine();
-        sb.AppendLine("/// <summary>Schema-derived RPC wire map (public name → platform wire + transforms).</summary>");
-        sb.AppendLine("internal static class RpcMap");
-        sb.AppendLine("{");
-        sb.AppendLine("    private static readonly IReadOnlyDictionary<string, MappingSpec> EmptyMaps =");
-        sb.AppendLine("        new Dictionary<string, MappingSpec>();");
-        sb.AppendLine();
-        sb.AppendLine("    /// <summary>publicApi → wire mapping entry (js-core MappingSpec parity).</summary>");
-        sb.AppendLine("    internal sealed record MappingSpec(");
-        sb.AppendLine("        string From,");
-        sb.AppendLine("        string? Path = null,");
-        sb.AppendLine("        string? Transform = null,");
-        sb.AppendLine("        IReadOnlyDictionary<string, string>? ValueMap = null);");
-        sb.AppendLine();
-        sb.AppendLine("    internal sealed record PlatformRpc(");
-        sb.AppendLine("        string WireName,");
-        sb.AppendLine("        IReadOnlyDictionary<string, MappingSpec> Mappings);");
-        sb.AppendLine();
-        sb.AppendLine("    internal sealed record MethodInfo(");
-        sb.AppendLine("        PlatformRpc? Android,");
-        sb.AppendLine("        PlatformRpc? Ios);");
-        sb.AppendLine();
-        sb.AppendLine("    public static readonly IReadOnlyDictionary<string, MethodInfo> Methods =");
-        sb.AppendLine("        new Dictionary<string, MethodInfo>(StringComparer.Ordinal)");
-        sb.AppendLine("        {");
+            /// <summary>publicApi → wire mapping entry (js-core MappingSpec parity).</summary>
+            internal sealed record MappingSpec(
+                string From,
+                string? Path = null,
+                string? Transform = null,
+                IReadOnlyDictionary<string, string>? ValueMap = null);
 
-        foreach (var m in methods)
-        {
-            sb.Append("            [\"");
-            sb.Append(Esc(m.Name));
-            sb.Append("\"] = new MethodInfo(");
-            AppendPlatform(sb, m.Android, m.AndroidMappings);
-            sb.Append(", ");
-            AppendPlatform(sb, m.Ios, m.IosMappings);
-            sb.AppendLine("),");
+            internal sealed record PlatformRpc(
+                string WireName,
+                IReadOnlyDictionary<string, MappingSpec> Mappings);
+
+            internal sealed record MethodInfo(
+                PlatformRpc? Android,
+                PlatformRpc? Ios);
+
+            public static readonly IReadOnlyDictionary<string, MethodInfo> Methods =
+                new Dictionary<string, MethodInfo>(StringComparer.Ordinal)
+                {
+        {{string.Join("\n", methods.Select(m => $"            [{Lit(m.Name)}] = new MethodInfo({Platform(m.Android, m.AndroidMappings)}, {Platform(m.Ios, m.IosMappings)}),"))}}
+                };
+
+            public static PlatformRpc? ForPlatform(string publicName, string platform) =>
+                Methods.TryGetValue(publicName, out var info)
+                    ? platform switch
+                    {
+                        "android" => info.Android,
+                        "ios" => info.Ios,
+                        _ => null,
+                    }
+                    : null;
         }
 
-        sb.AppendLine("        };");
-        sb.AppendLine();
-        sb.AppendLine("    public static PlatformRpc? ForPlatform(string publicName, string platform) =>");
-        sb.AppendLine("        Methods.TryGetValue(publicName, out var info)");
-        sb.AppendLine("            ? platform switch");
-        sb.AppendLine("            {");
-        sb.AppendLine("                \"android\" => info.Android,");
-        sb.AppendLine("                \"ios\" => info.Ios,");
-        sb.AppendLine("                _ => null,");
-        sb.AppendLine("            }");
-        sb.AppendLine("            : null;");
-        sb.AppendLine("}");
-        return sb.ToString();
-    }
+        """;
 
-    private static void AppendPlatform(
-        StringBuilder sb,
-        PlatformModel? plat,
-        IReadOnlyDictionary<string, MappingSpecModel> mappings)
+    private static string Platform(PlatformModel? plat, IReadOnlyDictionary<string, MappingSpecModel> maps)
     {
         if (plat is null)
-        {
-            sb.Append("null");
-            return;
-        }
+            return "null";
 
-        sb.Append("new PlatformRpc(\"");
-        sb.Append(Esc(plat.WireName));
-        sb.Append("\", ");
-        AppendMappingDict(sb, mappings);
-        sb.Append(')');
+        // ApplyMappings only copies mapped keys — EmptyMaps (pass-through) is safe only when
+        // every entry is an identity root map ("/x" ← x, no path/transform/valueMap).
+        var mapsExpr = maps.Count == 0 || maps.All(kv => IsIdentityRoot(kv.Key, kv.Value))
+            ? "EmptyMaps"
+            : Dict("MappingSpec", maps, Spec);
+        return $"new PlatformRpc({Lit(plat.WireName)}, {mapsExpr})";
     }
 
-    private static void AppendMappingDict(StringBuilder sb, IReadOnlyDictionary<string, MappingSpecModel> map)
-    {
-        if (map.Count == 0)
-        {
-            sb.Append("EmptyMaps");
-            return;
-        }
+    private static bool IsIdentityRoot(string pointer, MappingSpecModel spec) =>
+        spec.Path is null
+        && spec.Transform is null
+        && spec.ValueMap is null
+        && pointer.Length > 1
+        && pointer[0] == '/'
+        && pointer.AsSpan(1).SequenceEqual(spec.From.AsSpan());
 
-        sb.Append("new Dictionary<string, MappingSpec>(StringComparer.Ordinal) { ");
-        var first = true;
-        foreach (var kv in map.OrderBy(k => k.Key, StringComparer.Ordinal))
-        {
-            if (!first) sb.Append(", ");
-            first = false;
-            sb.Append("[\"");
-            sb.Append(Esc(kv.Key));
-            sb.Append("\"] = ");
-            AppendMappingSpec(sb, kv.Value);
-        }
+    private static string Spec(MappingSpecModel spec) =>
+        $"new MappingSpec({Lit(spec.From)}"
+        + (spec.Path is null ? "" : $", Path: {Lit(spec.Path)}")
+        + (spec.Transform is null ? "" : $", Transform: {Lit(spec.Transform)}")
+        + (spec.ValueMap is null ? "" : $", ValueMap: {Dict("string", spec.ValueMap, Lit)}")
+        + ")";
 
-        sb.Append(" }");
-    }
+    private static string Dict<T>(string valueType, IReadOnlyDictionary<string, T> map, Func<T, string> value) =>
+        $"new Dictionary<string, {valueType}>(StringComparer.Ordinal) {{ {string.Join(", ", map.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"[{Lit(kv.Key)}] = {value(kv.Value)}"))} }}";
 
-    private static void AppendMappingSpec(StringBuilder sb, MappingSpecModel spec)
-    {
-        sb.Append("new MappingSpec(\"");
-        sb.Append(Esc(spec.From));
-        sb.Append('"');
-        if (spec.Path is not null)
-        {
-            sb.Append(", Path: \"");
-            sb.Append(Esc(spec.Path));
-            sb.Append('"');
-        }
-
-        if (spec.Transform is not null)
-        {
-            sb.Append(", Transform: \"");
-            sb.Append(Esc(spec.Transform));
-            sb.Append('"');
-        }
-
-        if (spec.ValueMap is not null)
-        {
-            sb.Append(", ValueMap: ");
-            AppendStringDict(sb, spec.ValueMap);
-        }
-
-        sb.Append(')');
-    }
-
-    private static void AppendStringDict(StringBuilder sb, IReadOnlyDictionary<string, string> map)
-    {
-        sb.Append("new Dictionary<string, string>(StringComparer.Ordinal) { ");
-        var first = true;
-        foreach (var kv in map.OrderBy(k => k.Key, StringComparer.Ordinal))
-        {
-            if (!first) sb.Append(", ");
-            first = false;
-            sb.Append("[\"");
-            sb.Append(Esc(kv.Key));
-            sb.Append("\"] = \"");
-            sb.Append(Esc(kv.Value));
-            sb.Append('"');
-        }
-
-        sb.Append(" }");
-    }
-
-    private static string Esc(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    private static string Lit(string s) => $"\"{s.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
 
     private sealed record PlatformModel(string WireName);
 

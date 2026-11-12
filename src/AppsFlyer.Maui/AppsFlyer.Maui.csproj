@@ -3,17 +3,16 @@
   <PropertyGroup>
     <!-- Align iOS TFM with Bindings.iOS (net10.0-ios26.0 / Xcode 26 platform pack). -->
     <TargetFrameworks>net10.0;net10.0-android;net10.0-ios26.0</TargetFrameworks>
-    <RootNamespace>AppsFlyer.Maui</RootNamespace>
-    <AssemblyName>AppsFlyer.Maui</AssemblyName>
-    <PackageId>AppsFlyer.Maui</PackageId>
     <Description>AppsFlyer SDK for .NET MAUI (Android and iOS) via the SDK 7 RPC bridge.</Description>
-    <IsPackable>true</IsPackable>
-    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <!-- Resolves Microsoft.Maui.* on platform TFMs for UseAppsFlyer / lifecycle. -->
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <EnableDefaultMauiItems>false</EnableDefaultMauiItems>
     <SkipValidateMauiImplicitPackageReferences>true</SkipValidateMauiImplicitPackageReferences>
+    <!-- Trim/AOT analyzers on: RPC params go through RpcJson (no reflection) so trimmed iOS Release stays safe. -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Maui.Controls.Common.targets otherwise forces EnableTrimAnalyzer=false + SuppressTrimAnalysisWarnings (hides IL2026). -->
+    <_MauiDoNotConfigureTrimAnalyzer>true</_MauiDoNotConfigureTrimAnalyzer>
     <!-- androidx.tracing (AF Android SDK graph) declares minSdk 23. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
     <!-- iOS 15.0+: AppsFlyerRPC uses Swift concurrency; min 13 weak-links libswift_Concurrency and SIGSEGVs (spike). -->
@@ -40,9 +39,7 @@
     <None Include="Platforms\iOS\**\*" />
   </ItemGroup>
 
-  <!-- Phase-1 sample / Core tests exercise internals before a public facade exists. -->
   <ItemGroup>
-    <InternalsVisibleTo Include="AppsFlyer.Maui.Samples.AppsFlyerTestApp" />
     <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
   </ItemGroup>
 
@@ -65,18 +62,10 @@
   <Target Name="RunRpcCodegen" BeforeTargets="BeforeCompile" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
       <_RpcCodegenProject>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\tools\RpcCodegen\RpcCodegen.csproj'))</_RpcCodegenProject>
-      <_RpcSchema>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\schema\appsflyer-plugins-rpc-schema.json'))</_RpcSchema>
-      <_RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_RepoRoot>
-      <!-- Prefer ~/.dotnet over DOTNET_ROOT=/usr/local/share/dotnet (host without the pinned SDK). -->
-      <_DotNetRoot Condition="Exists('$(HOME)/.dotnet/dotnet')">$(HOME)/.dotnet</_DotNetRoot>
-      <_DotNetRoot Condition="'$(_DotNetRoot)' == '' and '$(DOTNET_ROOT)' != ''">$(DOTNET_ROOT)</_DotNetRoot>
-      <_DotNetExe Condition="'$(_DotNetRoot)' != ''">$(_DotNetRoot)/dotnet</_DotNetExe>
+      <_DotNetExe>$(DOTNET_HOST_PATH)</_DotNetExe>
       <_DotNetExe Condition="'$(_DotNetExe)' == ''">dotnet</_DotNetExe>
-      <_RpcCodegenEnv Condition="'$(_DotNetRoot)' != ''">DOTNET_ROOT=$(_DotNetRoot);PATH=$(_DotNetRoot)%3A$(PATH)</_RpcCodegenEnv>
     </PropertyGroup>
-    <Exec Command="&quot;$(_DotNetExe)&quot; run --project &quot;$(_RpcCodegenProject)&quot; -c $(Configuration) --no-launch-profile -- &quot;$(_RpcSchema)&quot;"
-          WorkingDirectory="$(_RepoRoot)"
-          EnvironmentVariables="$(_RpcCodegenEnv)"
+    <Exec Command="&quot;$(_DotNetExe)&quot; run --project &quot;$(_RpcCodegenProject)&quot; -c $(Configuration) --no-launch-profile"
           StandardOutputImportance="low" />
   </Target>
 

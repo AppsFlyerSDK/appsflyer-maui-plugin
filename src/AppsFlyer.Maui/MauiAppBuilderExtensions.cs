@@ -12,21 +12,19 @@ public static class MauiAppBuilderExtensions
     /// and attaches platform lifecycle RPCs. Does not init or start the SDK — call those from app code.
     /// </summary>
     /// <param name="builder">MAUI app builder.</param>
-    /// <param name="configure">Optional hook to tweak <see cref="AppsFlyerSdk.Default"/> after host wiring (for example subscribe events early).</param>
-    public static MauiAppBuilder UseAppsFlyer(this MauiAppBuilder builder, Action<AppsFlyerSdk>? configure = null)
+    public static MauiAppBuilder UseAppsFlyer(this MauiAppBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         static void DispatchMain(Action action) => MainThread.BeginInvokeOnMainThread(action);
 
-        // Configure Default early so lifecycle hooks can call it before first DI resolve.
-        AppsFlyerSdk.Default.Configure(mainThreadDispatcher: DispatchMain);
-        configure?.Invoke(AppsFlyerSdk.Default);
+        // Set on Default early so lifecycle hooks can call it before first DI resolve.
+        AppsFlyerSdk.Default.MainThreadDispatcher = DispatchMain;
 
         builder.Services.AddSingleton(sp =>
         {
             var sdk = AppsFlyerSdk.Default;
-            sdk.Configure(sp.GetService<ILogger<AppsFlyerSdk>>(), DispatchMain);
+            sdk.Bridge.Logger = sp.GetService<ILogger<AppsFlyerSdk>>() ?? sdk.Bridge.Logger;
             return sdk;
         });
 
@@ -37,17 +35,32 @@ public static class MauiAppBuilderExtensions
             {
                 android.OnCreate((activity, savedInstanceState) =>
                 {
-                    _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
+                    if (IsLauncherActivity(activity))
+                    {
+                        _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
+                    }
                 });
                 android.OnNewIntent((activity, intent) =>
                 {
                     if (intent is not null)
+                    {
                         activity.Intent = intent;
+                    }
                 });
             });
 #elif IOS
             events.AddiOS(ios =>
             {
+                static bool Forward(string? url, Func<string, Task> rpc)
+                {
+                    if (!string.IsNullOrEmpty(url))
+                    {
+                        _ = SafeLifecycle(() => rpc(url));
+                    }
+
+                    return true;
+                }
+
                 ios.FinishedLaunching((app, launchOptions) =>
                 {
                     _ = SafeLifecycle(() =>
@@ -55,45 +68,30 @@ public static class MauiAppBuilderExtensions
                     return false;
                 });
                 ios.OpenUrl((app, url, options) =>
-                {
-                    var absolute = url.AbsoluteString;
-                    if (!string.IsNullOrEmpty(absolute))
-                        _ = SafeLifecycle(() => AppsFlyerSdk.Default.iOS.HandleOpenUrl(absolute));
-                    return true;
-                });
+                    Forward(url.AbsoluteString, u => AppsFlyerSdk.Default.iOS.HandleOpenUrl(u)));
                 ios.SceneOpenUrl((scene, urlContexts) =>
                 {
                     foreach (var ctx in urlContexts)
                     {
-                        var absolute = ctx.Url?.AbsoluteString;
-                        if (!string.IsNullOrEmpty(absolute))
-                            _ = SafeLifecycle(() => AppsFlyerSdk.Default.iOS.HandleOpenUrl(absolute));
+                        Forward(ctx.Url?.AbsoluteString, u => AppsFlyerSdk.Default.iOS.HandleOpenUrl(u));
                     }
+
                     return true;
                 });
                 ios.ContinueUserActivity((app, userActivity, restorationHandler) =>
-                {
-                    var absolute = userActivity.WebPageUrl?.AbsoluteString;
-                    if (!string.IsNullOrEmpty(absolute))
-                        _ = SafeLifecycle(() =>
-                            AppsFlyerSdk.Default.iOS.ContinueUserActivity(absolute, userActivity.ActivityType));
-                    return true;
-                });
+                    Forward(userActivity.WebPageUrl?.AbsoluteString, u => AppsFlyerSdk.Default.iOS.ContinueUserActivity(u, userActivity.ActivityType)));
                 ios.SceneContinueUserActivity((scene, userActivity) =>
-                {
-                    var absolute = userActivity.WebPageUrl?.AbsoluteString;
-                    if (!string.IsNullOrEmpty(absolute))
-                        _ = SafeLifecycle(() =>
-                            AppsFlyerSdk.Default.iOS.ContinueUserActivity(absolute, userActivity.ActivityType));
-                    return true;
-                });
+                    Forward(userActivity.WebPageUrl?.AbsoluteString, u => AppsFlyerSdk.Default.iOS.ContinueUserActivity(u, userActivity.ActivityType)));
             });
+#else
+            _ = events;
 #endif
         });
 
         return builder;
     }
 
+#if ANDROID || IOS
     private static async Task SafeLifecycle(Func<Task> action)
     {
         try
@@ -105,25 +103,23 @@ public static class MauiAppBuilderExtensions
             AppsFlyerSdk.Default.Bridge.Logger.LogError(ex, "AppsFlyer lifecycle RPC failed");
         }
     }
+#endif
+
+#if ANDROID
+    // al: matches the launch intent's component; a launcher <activity-alias> resolves to the alias name, not its target
+    private static bool IsLauncherActivity(global::Android.App.Activity activity)
+    {
+        var launcher = activity.PackageName is { } package
+            ? activity.PackageManager?.GetLaunchIntentForPackage(package)?.Component?.ClassName
+            : null;
+        return launcher is not null && launcher == activity.ComponentName?.ClassName;
+    }
+#endif
 
 #if IOS
-    private static IReadOnlyDictionary<string, object?>? ToStringObjectMap(Foundation.NSDictionary? launchOptions)
-    {
-        if (launchOptions is null || launchOptions.Count == 0)
-            return null;
-
-        var map = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var key in launchOptions.Keys)
-        {
-            if (key is null)
-                continue;
-            var name = key.ToString();
-            if (string.IsNullOrEmpty(name))
-                continue;
-            map[name] = launchOptions.ObjectForKey(key)?.ToString();
-        }
-
-        return map;
-    }
+    private static IReadOnlyDictionary<string, object?>? ToStringObjectMap(Foundation.NSDictionary? launchOptions) =>
+        launchOptions is null || launchOptions.Count == 0
+            ? null
+            : launchOptions.ToDictionary(kv => kv.Key.ToString(), kv => (object?)kv.Value?.ToString(), StringComparer.Ordinal);
 #endif
 }

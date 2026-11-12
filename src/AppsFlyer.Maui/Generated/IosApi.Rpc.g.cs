@@ -10,79 +10,66 @@ public sealed partial class IosApi
 {
     internal Task ContinueUserActivity(string url, string? activityType = null, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("continueUserActivity", new { url, activityType }, cancellationToken);
+        return _bridge.InvokeAsync("continueUserActivity", RpcJson.Object(("url", url), ("activityType", activityType)), cancellationToken);
     }
 
     internal Task HandleLaunchOptions(IReadOnlyDictionary<string, object?>? launchOptions = null, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("handleLaunchOptions", new { launchOptions }, cancellationToken);
+        return _bridge.InvokeAsync("handleLaunchOptions", RpcJson.Object(("launchOptions", launchOptions)), cancellationToken);
     }
 
     internal Task HandleOpenUrl(string url, IReadOnlyDictionary<string, object?>? options = null, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("handleOpenUrl", new { url, options }, cancellationToken);
+        return _bridge.InvokeAsync("handleOpenUrl", RpcJson.Object(("url", url), ("options", options)), cancellationToken);
     }
 
     public Task HandlePushNotification(IReadOnlyDictionary<string, JsonElement> pushPayload, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("handlePushNotification", new { pushPayload }, cancellationToken);
+        return _bridge.InvokeAsync("handlePushNotification", RpcJson.Object(("pushPayload", pushPayload)), cancellationToken);
     }
 
     public Task SetCurrentDeviceLanguage(string language, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setCurrentDeviceLanguage", new { language }, cancellationToken);
+        return _bridge.InvokeAsync("setCurrentDeviceLanguage", RpcJson.Object(("language", language)), cancellationToken);
     }
 
     public Task SetDisableAppleAdsAttribution(bool disable, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setDisableAppleAdsAttribution", new { disable }, cancellationToken);
+        return _bridge.InvokeAsync("setDisableAppleAdsAttribution", RpcJson.Object(("disable", disable)), cancellationToken);
     }
 
     public Task SetDisableCollectASA(bool disable, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setDisableCollectASA", new { disable }, cancellationToken);
+        return _bridge.InvokeAsync("setDisableCollectASA", RpcJson.Object(("disable", disable)), cancellationToken);
     }
 
     public Task SetDisableIDFVCollection(bool disable, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setDisableIDFVCollection", new { disable }, cancellationToken);
+        return _bridge.InvokeAsync("setDisableIDFVCollection", RpcJson.Object(("disable", disable)), cancellationToken);
     }
 
     public Task SetDisableSKAdNetwork(bool disable, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setDisableSKAdNetwork", new { disable }, cancellationToken);
+        return _bridge.InvokeAsync("setDisableSKAdNetwork", RpcJson.Object(("disable", disable)), cancellationToken);
     }
 
     public Task SetFacebookDeferredAppLink(string? url, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setFacebookDeferredAppLink", new { url }, cancellationToken);
+        return _bridge.InvokeAsync("setFacebookDeferredAppLink", RpcJson.Object(("url", url)), cancellationToken);
     }
 
     public Task SetShouldCollectDeviceName(bool collect, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setShouldCollectDeviceName", new { collect }, cancellationToken);
+        return _bridge.InvokeAsync("setShouldCollectDeviceName", RpcJson.Object(("collect", collect)), cancellationToken);
     }
 
     public Task SetUseReceiptValidationSandbox(bool sandbox, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setUseReceiptValidationSandbox", new { sandbox }, cancellationToken);
+        return _bridge.InvokeAsync("setUseReceiptValidationSandbox", RpcJson.Object(("sandbox", sandbox)), cancellationToken);
     }
 
     public Task SetUseUninstallSandbox(bool sandbox, CancellationToken cancellationToken = default)
     {
-        EnsureIos();
-        return _bridge.InvokeAsync("setUseUninstallSandbox", new { sandbox }, cancellationToken);
+        return _bridge.InvokeAsync("setUseUninstallSandbox", RpcJson.Object(("sandbox", sandbox)), cancellationToken);
     }
 }

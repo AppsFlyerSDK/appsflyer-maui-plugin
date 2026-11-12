@@ -1,23 +1,26 @@
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Text.Json;
-using AppsFlyer.Maui.Core;
 using AppsFlyer.Maui.Internal;
 using Microsoft.Extensions.Logging;
 
 namespace AppsFlyer.Maui;
 
-/// <summary>Cross-platform AppsFlyer facade (50 shared schema methods).</summary>
+/// <summary>Cross-platform AppsFlyer facade.</summary>
 public sealed partial class AppsFlyerSdk
 {
     private readonly RpcBridge _bridge;
     private readonly object _initGate = new();
     private Task? _initTask;
-    private Action<Action>? _mainThreadDispatcher;
 
     public AppsFlyerSdk()
+        : this(new RpcBridge())
     {
-        _bridge = new RpcBridge();
+    }
+
+    internal AppsFlyerSdk(RpcBridge bridge)
+    {
+        _bridge = bridge;
         // Both platform facades are always constructed (never null); calls throw on the wrong OS.
 #pragma warning disable CA1416
         Android = new AndroidApi(_bridge);
@@ -28,42 +31,47 @@ public sealed partial class AppsFlyerSdk
 
     public static AppsFlyerSdk Default { get; } = new();
 
-    public static bool IsSupported =>
-#if ANDROID || IOS
-        true;
-#else
-        OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-#endif
-
     [SupportedOSPlatform("android")]
     public AndroidApi Android { get; }
 
     [SupportedOSPlatform("ios")]
     public IosApi iOS { get; }
 
-    public event EventHandler<ConversionDataEventArgs>? ConversionDataReceived;
+    private readonly ReplayEvent<ConversionDataEventArgs> _conversionDataReceived = new();
+    private readonly ReplayEvent<ConversionDataFailedEventArgs> _conversionDataFailed = new();
+    private readonly ReplayEvent<DeepLinkEventArgs> _deepLinkReceived = new();
+    private readonly ReplayEvent<SessionReadyEventArgs> _sessionReady = new();
 
-    public event EventHandler<ConversionDataFailedEventArgs>? ConversionDataFailed;
+    // The four events below replay the last payload that fired with no subscriber, once, to the first subscriber.
 
-    public event EventHandler<DeepLinkEventArgs>? DeepLinkReceived;
+    public event EventHandler<ConversionDataEventArgs>? ConversionDataReceived
+    {
+        add => Raise(value, _conversionDataReceived.Add(value));
+        remove => _conversionDataReceived.Remove(value);
+    }
 
-    public event EventHandler<SessionReadyEventArgs>? SessionReady;
+    public event EventHandler<ConversionDataFailedEventArgs>? ConversionDataFailed
+    {
+        add => Raise(value, _conversionDataFailed.Add(value));
+        remove => _conversionDataFailed.Remove(value);
+    }
+
+    public event EventHandler<DeepLinkEventArgs>? DeepLinkReceived
+    {
+        add => Raise(value, _deepLinkReceived.Add(value));
+        remove => _deepLinkReceived.Remove(value);
+    }
+
+    public event EventHandler<SessionReadyEventArgs>? SessionReady
+    {
+        add => Raise(value, _sessionReady.Add(value));
+        remove => _sessionReady.Remove(value);
+    }
 
     internal RpcBridge Bridge => _bridge;
 
-    /// <summary>
-    /// Optional host wiring for logger and main-thread event dispatch.
-    /// When <paramref name="mainThreadDispatcher"/> is set, C# events are raised on that thread.
-    /// </summary>
-    internal void Configure(
-        ILogger<AppsFlyerSdk>? logger = null,
-        Action<Action>? mainThreadDispatcher = null)
-    {
-        if (logger is not null)
-            _bridge.Logger = logger;
-        if (mainThreadDispatcher is not null)
-            _mainThreadDispatcher = mainThreadDispatcher;
-    }
+    /// <summary>When set, C# events are raised through this dispatcher.</summary>
+    internal Action<Action>? MainThreadDispatcher { get; set; }
 
     /// <summary>
     /// Idempotent init. Retries after failure. Sends setPluginInfo then init.
@@ -75,9 +83,7 @@ public sealed partial class AppsFlyerSdk
 
         lock (_initGate)
         {
-            if (_initTask is { IsCompletedSuccessfully: true })
-                return _initTask;
-            if (_initTask is { IsCompleted: false })
+            if (_initTask is { IsFaulted: false, IsCanceled: false })
                 return _initTask;
 
             _initTask = InitCoreAsync(devKey, appId, cancellationToken);
@@ -90,57 +96,34 @@ public sealed partial class AppsFlyerSdk
         if (RpcBridge.CurrentPlatform == "ios" && string.IsNullOrWhiteSpace(appId))
             throw new InvalidOperationException("appId is required on iOS.");
 
-        try
-        {
-            await SetPluginInfo(cancellationToken).ConfigureAwait(false);
+        await SetPluginInfo("xamarin", ResolvePluginVersion(), cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
 
-            var initParams = new Dictionary<string, object?> { ["devKey"] = devKey };
-            if (RpcBridge.CurrentPlatform == "ios")
-                initParams["appId"] = appId;
+        var initParams = RpcJson.Object(
+            ("devKey", devKey),
+            ("appId", RpcBridge.CurrentPlatform == "ios" ? appId : null));
 
-            await _bridge.InvokeAsync("init", initParams, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            lock (_initGate)
-                _initTask = null;
-            throw;
-        }
+        await _bridge.InvokeAsync("init", initParams, cancellationToken).ConfigureAwait(false);
     }
-
-    internal Task SetPluginInfo(CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync(
-            "setPluginInfo",
-            new { plugin = "xamarin", pluginVersion = ResolvePluginVersion() },
-            cancellationToken);
-
-    public Task RegisterConversionListener(CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("registerConversionListener", cancellationToken: cancellationToken);
-
-    public Task RegisterDeepLinkListener(CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("registerDeepLinkListener", cancellationToken: cancellationToken);
-
-    public Task RegisterSessionReadyListener(CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("registerSessionReadyListener", cancellationToken: cancellationToken);
 
     public async Task<string?> GenerateInviteLink(
         InviteLinkOptions options,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var parameters = new Dictionary<string, object?>();
-        if (options.Channel is not null) parameters["channel"] = options.Channel;
-        if (options.Campaign is not null) parameters["campaign"] = options.Campaign;
-        if (options.ReferrerName is not null) parameters["referrerName"] = options.ReferrerName;
-        if (options.ReferrerImageUrl is not null) parameters["referrerImageUrl"] = options.ReferrerImageUrl;
-        if (options.BaseDeepLink is not null) parameters["baseDeepLink"] = options.BaseDeepLink;
-        if (options.BrandDomain is not null) parameters["brandDomain"] = options.BrandDomain;
-        if (options.UserParams is not null) parameters["userParams"] = options.UserParams;
-        if (options.CustomerId is not null) parameters["referrerCustomerId"] = options.CustomerId;
+        var parameters = RpcJson.Object(
+            ("channel", options.Channel),
+            ("campaign", options.Campaign),
+            ("referrerName", options.ReferrerName),
+            ("referrerImageUrl", options.ReferrerImageUrl),
+            ("baseDeepLink", options.BaseDeepLink),
+            ("brandDomain", options.BrandDomain),
+            ("userParams", options.UserParams),
+            ("referrerCustomerId", options.CustomerId));
 
-        var map = new Dictionary<string, object?> { ["parameters"] = parameters };
-        if (RpcBridge.CurrentPlatform == "android")
-            map["awaitResponse"] = true;
+        var map = RpcJson.Object(
+            ("parameters", parameters),
+            ("awaitResponse", RpcBridge.CurrentPlatform == "android" ? true : null));
 
         var envelope = await _bridge.InvokeAsync("generateInviteLink", map, cancellationToken).ConfigureAwait(false);
         return RpcBridge.ReadString(envelope);
@@ -151,21 +134,19 @@ public sealed partial class AppsFlyerSdk
         ArgumentNullException.ThrowIfNull(consent);
         return _bridge.InvokeAsync(
             "setConsentData",
-            new
-            {
-                isUserSubjectToGDPR = consent.IsUserSubjectToGdpr,
-                hasConsentForDataUsage = consent.HasConsentForDataUsage,
-                hasConsentForAdsPersonalization = consent.HasConsentForAdsPersonalization,
-                hasConsentForAdStorage = consent.HasConsentForAdStorage,
-            },
+            RpcJson.Object(
+                ("isUserSubjectToGDPR", consent.IsUserSubjectToGdpr),
+                ("hasConsentForDataUsage", consent.HasConsentForDataUsage),
+                ("hasConsentForAdsPersonalization", consent.HasConsentForAdsPersonalization),
+                ("hasConsentForAdStorage", consent.HasConsentForAdStorage)),
             cancellationToken);
     }
 
     public Task SetDisableAdvertisingIdentifiers(bool disable, CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("setDisableAdvertisingIdentifiers", new { disable }, cancellationToken);
+        _bridge.InvokeAsync("setDisableAdvertisingIdentifiers", RpcJson.Object(("disable", disable)), cancellationToken);
 
     public Task UpdateUninstallToken(string token, CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("updateServerUninstallToken", new { token }, cancellationToken);
+        _bridge.InvokeAsync("updateServerUninstallToken", RpcJson.Object(("token", token)), cancellationToken);
 
     public async Task<JsonElement> ValidateAndLogInAppPurchase(
         PurchaseDetails purchase,
@@ -176,17 +157,13 @@ public sealed partial class AppsFlyerSdk
         // publicApi shape; RpcResolver flattens per-platform (+ purchaseType transforms)
         var envelope = await _bridge.InvokeAsync(
                 "validateAndLogInAppPurchase",
-                new
-                {
-                    purchase = new
-                    {
-                        purchaseType = purchase.PurchaseType,
-                        productId = purchase.ProductId,
-                        purchaseToken = purchase.PurchaseToken,
-                        transactionId = purchase.TransactionId,
-                    },
-                    additionalParameters,
-                },
+                RpcJson.Object(
+                    ("purchase", RpcJson.Object(
+                        ("purchaseType", purchase.PurchaseType),
+                        ("productId", purchase.ProductId),
+                        ("purchaseToken", purchase.PurchaseToken),
+                        ("transactionId", purchase.TransactionId))),
+                    ("additionalParameters", additionalParameters)),
                 cancellationToken)
             .ConfigureAwait(false);
         return envelope.Result?.Data ?? default;
@@ -194,38 +171,88 @@ public sealed partial class AppsFlyerSdk
 
     private void WireEvents()
     {
-        _bridge.Router.ConversionDataSuccess = e => Raise(ConversionDataReceived, e);
-        _bridge.Router.ConversionDataFail = e => Raise(ConversionDataFailed, e);
-        _bridge.Router.DeepLinkReceived = e => Raise(DeepLinkReceived, e);
-        _bridge.Router.SessionReady = e => Raise(SessionReady, e);
+        _bridge.ConversionDataSuccess = e => Raise(_conversionDataReceived.HandlerOrBuffer(e), e);
+        _bridge.ConversionDataFail = e => Raise(_conversionDataFailed.HandlerOrBuffer(e), e);
+        _bridge.DeepLinkReceived = e => Raise(_deepLinkReceived.HandlerOrBuffer(e), e);
+        _bridge.SessionReady = e => Raise(_sessionReady.HandlerOrBuffer(e), e);
     }
 
-    private void Raise<T>(EventHandler<T>? handler, T args)
+    private void Raise<T>(EventHandler<T>? handler, T? args)
         where T : EventArgs
     {
-        if (handler is null)
+        if (handler is null || args is null)
             return;
 
-        if (_mainThreadDispatcher is not null)
-        {
-            _mainThreadDispatcher(() => handler(this, args));
-            return;
-        }
-
-        handler(this, args);
+        if (MainThreadDispatcher is { } dispatch)
+            dispatch(() => InvokeEach(handler, args));
+        else
+            InvokeEach(handler, args);
     }
 
-    private static string ResolvePluginVersion()
+    // App handler exceptions must not reach the native callback thread or the main thread.
+    private void InvokeEach<T>(EventHandler<T> handler, T args)
+        where T : EventArgs
     {
-        var informational = typeof(AppsFlyerSdk).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-            ?.InformationalVersion;
-        if (!string.IsNullOrEmpty(informational))
+        foreach (EventHandler<T> subscriber in handler.GetInvocationList())
         {
-            var plus = informational.IndexOf('+', StringComparison.Ordinal);
-            return plus >= 0 ? informational[..plus] : informational;
+            try
+            {
+                subscriber(this, args);
+            }
+            catch (Exception ex)
+            {
+                // Never log payload values.
+                _bridge.Logger.LogError(ex, "AppsFlyer {EventArgs} handler threw", typeof(T).Name);
+            }
+        }
+    }
+
+    private static string ResolvePluginVersion() =>
+        typeof(AppsFlyerSdk).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+            .InformationalVersion.Split('+')[0];
+
+    private sealed class ReplayEvent<T>
+        where T : EventArgs
+    {
+        private readonly object _gate = new();
+        private EventHandler<T>? _handler;
+        private T? _missed;
+
+        /// <summary>Subscribes and returns the missed payload if this is the first subscriber.</summary>
+        public T? Add(EventHandler<T>? value)
+        {
+            if (value is null)
+                return null;
+
+            lock (_gate)
+            {
+                var first = _handler is null;
+                _handler += value;
+                if (!first)
+                    return null;
+
+                var missed = _missed;
+                _missed = null;
+                return missed;
+            }
         }
 
-        return typeof(AppsFlyerSdk).Assembly.GetName().Version?.ToString(3) ?? "7.0.4-preview";
+        public void Remove(EventHandler<T>? value)
+        {
+            lock (_gate)
+                _handler -= value;
+        }
+
+        /// <summary>Returns the current handlers, or keeps <paramref name="args"/> for replay when there are none.</summary>
+        public EventHandler<T>? HandlerOrBuffer(T args)
+        {
+            lock (_gate)
+            {
+                if (_handler is null)
+                    _missed = args;
+                return _handler;
+            }
+        }
     }
 }

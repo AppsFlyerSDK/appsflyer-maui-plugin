@@ -1,50 +1,44 @@
 #if ANDROID
-using AppsFlyer.Maui.Core;
+using AppsFlyer.Maui.Bindings.Android;
+using AppsFlyer.Maui.Internal;
+using Android.Content;
+using Object = Java.Lang.Object;
 
 namespace AppsFlyer.Maui.Platforms.Android;
 
 internal sealed class AndroidRpcTransport : IRpcTransport
 {
-    private readonly MauiShimAndroidRpcBridge _bridge = new();
-    private readonly Core.AndroidRpcExecutor _executor = new();
-    private readonly object _gate = new();
-    private Action<string>? _eventHandler;
+    private readonly AppsFlyerMauiShim _shim = new();
+    private readonly AndroidRpcExecutor _executor = new();
 
-    public event Action<string>? EventReceived
+    public AndroidRpcTransport()
     {
-        add
-        {
-            lock (_gate)
-            {
-                var wasEmpty = _eventHandler is null;
-                _eventHandler += value;
-                if (wasEmpty)
-                    _bridge.SetEventListener(OnNativeEvent);
-            }
-        }
-        remove
-        {
-            lock (_gate)
-            {
-                _eventHandler -= value;
-                if (_eventHandler is null)
-                    _bridge.SetEventListener(null);
-            }
-        }
+        _shim.SetContextProvider(new ApplicationContextProvider());
+        _shim.SetEventListener(new Callback(json => EventReceived?.Invoke(json)));
     }
+
+    public event Action<string>? EventReceived;
 
     public Task<string> ExecuteAsync(string requestJson, CancellationToken cancellationToken = default) =>
         _executor.ExecuteAsync(
             requestJson,
-            (json, ct) => RpcCallbackTask.Run(json, _bridge.ExecuteJson, ct),
+            (json, ct) => RpcCallbackTask.Run(
+                json,
+                (request, onResponse) => _shim.ExecuteJson(request, new Callback(onResponse)),
+                ct),
             cancellationToken);
 
-    private void OnNativeEvent(string json)
+    private sealed class ApplicationContextProvider : Object, AppsFlyerMauiShim.IContextProvider
     {
-        Action<string>? handler;
-        lock (_gate)
-            handler = _eventHandler;
-        handler?.Invoke(json);
+        public Context? Context => global::Android.App.Application.Context;
+    }
+
+    private sealed class Callback(Action<string> onJson)
+        : Object, AppsFlyerMauiShim.IJsonCallback, AppsFlyerMauiShim.IEventListener
+    {
+        public void OnResult(string? jsonEnvelope) => onJson(jsonEnvelope ?? string.Empty);
+
+        public void OnEvent(string? eventJson) => onJson(eventJson ?? string.Empty);
     }
 }
 #endif

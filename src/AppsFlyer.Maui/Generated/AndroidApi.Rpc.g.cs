@@ -10,103 +10,86 @@ public sealed partial class AndroidApi
 {
     internal Task CollectDataFromLauncherActivity(CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
         return _bridge.InvokeAsync("collectDataFromLauncherActivity", cancellationToken: cancellationToken);
     }
 
     public Task DisableAppSetId(CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
         return _bridge.InvokeAsync("disableAppSetId", cancellationToken: cancellationToken);
     }
 
     public async Task<string?> GetAttributionId(CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
         return RpcBridge.ReadString(await _bridge.InvokeAsync("getAttributionId", cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<string?> GetOutOfStore(CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
         return RpcBridge.ReadString(await _bridge.InvokeAsync("getOutOfStore", cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<bool> IsPreInstalledApp(CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
         return RpcBridge.ReadBool(await _bridge.InvokeAsync("isPreInstalledApp", cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     public Task LogSession(CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
         return _bridge.InvokeAsync("logSession", cancellationToken: cancellationToken);
     }
 
     public Task SendPushNotificationData(string campaign, string pid, bool? isRetargeting = null, IReadOnlyDictionary<string, string>? additionalParameters = null, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("sendPushNotificationData", new { campaign, pid, isRetargeting, additionalParameters }, cancellationToken);
+        return _bridge.InvokeAsync("sendPushNotificationData", RpcJson.Object(("campaign", campaign), ("pid", pid), ("isRetargeting", isRetargeting), ("additionalParameters", additionalParameters)), cancellationToken);
     }
 
     public Task SetAndroidIdData(string androidId, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setAndroidIdData", new { androidId }, cancellationToken);
+        return _bridge.InvokeAsync("setAndroidIdData", RpcJson.Object(("androidId", androidId)), cancellationToken);
     }
 
     public Task SetAppId(string appId, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setAppId", new { appId }, cancellationToken);
+        return _bridge.InvokeAsync("setAppId", RpcJson.Object(("appId", appId)), cancellationToken);
     }
 
     public Task SetCollectAndroidID(bool isCollect, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setCollectAndroidID", new { isCollect }, cancellationToken);
+        return _bridge.InvokeAsync("setCollectAndroidID", RpcJson.Object(("isCollect", isCollect)), cancellationToken);
     }
 
     public Task SetDisableNetworkData(bool isDisable, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setDisableNetworkData", new { isDisable }, cancellationToken);
+        return _bridge.InvokeAsync("setDisableNetworkData", RpcJson.Object(("isDisable", isDisable)), cancellationToken);
     }
 
     public Task SetImeiData(string imei, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setImeiData", new { imei }, cancellationToken);
+        return _bridge.InvokeAsync("setImeiData", RpcJson.Object(("imei", imei)), cancellationToken);
     }
 
     public Task SetIsUpdate(bool isUpdate, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setIsUpdate", new { isUpdate }, cancellationToken);
+        return _bridge.InvokeAsync("setIsUpdate", RpcJson.Object(("isUpdate", isUpdate)), cancellationToken);
     }
 
     public Task SetLogLevel(string logLevel, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setLogLevel", new { logLevel }, cancellationToken);
+        return _bridge.InvokeAsync("setLogLevel", RpcJson.Object(("logLevel", logLevel)), cancellationToken);
     }
 
     public Task SetOaidData(string oaid, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setOaidData", new { oaid }, cancellationToken);
+        return _bridge.InvokeAsync("setOaidData", RpcJson.Object(("oaid", oaid)), cancellationToken);
     }
 
     public Task SetOutOfStore(string sourceName, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setOutOfStore", new { sourceName }, cancellationToken);
+        return _bridge.InvokeAsync("setOutOfStore", RpcJson.Object(("sourceName", sourceName)), cancellationToken);
     }
 
     public Task SetPreinstallAttribution(string mediaSource, string? campaign = null, string? siteId = null, CancellationToken cancellationToken = default)
     {
-        EnsureAndroid();
-        return _bridge.InvokeAsync("setPreinstallAttribution", new { mediaSource, campaign, siteId }, cancellationToken);
+        return _bridge.InvokeAsync("setPreinstallAttribution", RpcJson.Object(("mediaSource", mediaSource), ("campaign", campaign), ("siteId", siteId)), cancellationToken);
     }
 }
