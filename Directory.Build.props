@@ -13,4 +13,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- Default TFM family is .NET 10. net9 is optional for side validation only; do not add it to shipping packages without an explicit decision. -->
   </PropertyGroup>
+  <!-- PrivateAssets: analyzers stay local for `make alinter` / IDE; never flow into AppsFlyer.Maui nupkg deps. -->
+  <ItemGroup>
+    <PackageReference Include="Roslynator.Analyzers" Version="5.0.1" PrivateAssets="all" />
+    <PackageReference Include="Roslynator.Formatting.Analyzers" Version="5.0.1" PrivateAssets="all" />
+  </ItemGroup>
 </Project>
