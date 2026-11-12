@@ -32,45 +32,38 @@ public final class AppsFlyerMauiShim {
 
     private final Object lock = new Object();
     private ContextProvider contextProvider;
-    private EventListener eventListener;
+    private volatile EventListener eventListener;
     private AppsFlyerRpcHandler handler;
 
     public void setContextProvider(ContextProvider provider) {
         synchronized (lock) {
             this.contextProvider = provider;
-            this.handler = null; // al: rebuild on next execute; fine until multi-provider hot-swap
         }
     }
 
     public void setEventListener(EventListener listener) {
-        synchronized (lock) {
-            this.eventListener = listener;
-            this.handler = null;
-        }
+        this.eventListener = listener;
     }
 
     public void executeJson(String request, JsonCallback callback) {
-        if (callback == null) {
-            return;
-        }
-        String requestId = RpcEnvelope.extractRequestId(request);
+        String envelope;
         try {
             AppsFlyerRpcHandler rpc = ensureHandler();
             if (rpc == null) {
-                callback.onResult(RpcEnvelope.protocolError(
-                        requestId,
+                envelope = RpcEnvelope.protocolError(
                         RpcErrorCodes.SDK_NOT_INITIALIZED,
-                        "ContextProvider is not set"));
-                return;
+                        "ContextProvider is not set");
+            } else {
+                RpcResponse response = rpc.execute(request != null ? request : "");
+                envelope = RpcEnvelope.from(response);
             }
-            RpcResponse response = rpc.execute(request != null ? request : "");
-            callback.onResult(RpcEnvelope.from(requestId, response));
         } catch (Exception e) {
-            callback.onResult(RpcEnvelope.protocolError(
-                    requestId,
+            envelope = RpcEnvelope.protocolError(
                     RpcErrorCodes.INTERNAL_ERROR,
-                    e.getMessage() != null ? e.getMessage() : "Unexpected native RPC failure"));
+                    e.getMessage() != null ? e.getMessage() : "Unexpected native RPC failure");
         }
+        // Outside the try: a throwing callback must not be invoked a second time.
+        callback.onResult(envelope);
     }
 
     private AppsFlyerRpcHandler ensureHandler() {
@@ -82,7 +75,6 @@ public final class AppsFlyerMauiShim {
                 return null;
             }
             final ContextProvider provider = contextProvider;
-            final EventListener listener = eventListener;
             Function0<Context> contextFn = new Function0<Context>() {
                 @Override
                 public Context invoke() {
@@ -92,7 +84,7 @@ public final class AppsFlyerMauiShim {
             Function1<String, Unit> notifier = new Function1<String, Unit>() {
                 @Override
                 public Unit invoke(String eventJson) {
-                    EventListener current = listener;
+                    EventListener current = eventListener;
                     if (current != null) {
                         current.onEvent(eventJson);
                     }
