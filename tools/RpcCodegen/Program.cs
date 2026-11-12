@@ -396,21 +396,14 @@ internal static class Program
         if (plat is null)
             return "null";
 
-        // ApplyMappings only copies mapped keys — EmptyMaps (pass-through) is safe only when
-        // every entry is an identity root map ("/x" ← x, no path/transform/valueMap).
-        var mapsExpr = maps.Count == 0 || maps.All(kv => IsIdentityRoot(kv.Key, kv.Value))
+        // ApplyMappings only copies mapped keys — EmptyMaps (pass-through) is safe only
+        // when there are no mappings at all. Identity roots still must be emitted so
+        // unmapped publicApi params are not silently dropped.
+        var mapsExpr = maps.Count == 0
             ? "EmptyMaps"
             : Dict("MappingSpec", maps, Spec);
         return $"new PlatformRpc({Lit(plat.WireName)}, {mapsExpr})";
     }
-
-    private static bool IsIdentityRoot(string pointer, MappingSpecModel spec) =>
-        spec.Path is null
-        && spec.Transform is null
-        && spec.ValueMap is null
-        && pointer.Length > 1
-        && pointer[0] == '/'
-        && pointer.AsSpan(1).SequenceEqual(spec.From.AsSpan());
 
     private static string Spec(MappingSpecModel spec) =>
         $"new MappingSpec({Lit(spec.From)}"
