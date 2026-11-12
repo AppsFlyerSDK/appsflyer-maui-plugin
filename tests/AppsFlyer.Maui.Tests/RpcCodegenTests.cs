@@ -4,8 +4,6 @@ using System.Text.RegularExpressions;
 using AppsFlyer.Maui.Generated;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
-
 namespace AppsFlyer.Maui.Tests;
 
 /// <summary>
@@ -191,7 +189,7 @@ public sealed class RpcCodegenTests
 
         var lines = Lines(files[Map]);
         Assert.Contains(
-            """            ["setWidgetTheme"] = new MethodInfo(new PlatformRpc("applyWidgetTheme", new Dictionary<string, MappingSpec>(StringComparer.Ordinal) { ["/theme"] = new MappingSpec("options", Path: "/theme", Transform: "androidWidgetTheme", ValueMap: new Dictionary<string, string>(StringComparer.Ordinal) { ["dark"] = "DARK", ["light"] = "LIGHT" }), ["/widgetId"] = new MappingSpec("options", Path: "/id") }), new PlatformRpc("setWidgetTheme", EmptyMaps)),""",
+            """            ["setWidgetTheme"] = new MethodInfo(new PlatformRpc("applyWidgetTheme", new Dictionary<string, MappingSpec>(StringComparer.Ordinal) { ["/theme"] = new MappingSpec("options", Path: "/theme", Transform: "androidWidgetTheme", ValueMap: new Dictionary<string, string>(StringComparer.Ordinal) { ["dark"] = "DARK", ["light"] = "LIGHT" }), ["/widgetId"] = new MappingSpec("options", Path: "/id") }), new PlatformRpc("setWidgetTheme", new Dictionary<string, MappingSpec>(StringComparer.Ordinal) { ["/theme"] = new MappingSpec("theme") })),""",
             lines);
         Assert.Contains("""            ["getWidgetBadge"] = new MethodInfo(null, new PlatformRpc("widgetBadge", EmptyMaps)),""", lines);
     }

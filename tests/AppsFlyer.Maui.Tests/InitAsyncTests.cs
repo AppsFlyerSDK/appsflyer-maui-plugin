@@ -4,6 +4,7 @@ using Xunit;
 
 namespace AppsFlyer.Maui.Tests;
 
+[Collection(PlatformOverrideCollection.Name)]
 public sealed class InitAsyncTests
 {
     [Fact]
@@ -110,6 +111,50 @@ public sealed class InitAsyncTests
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sdk.Init("test-dev-key"));
             Assert.Contains("appId", ex.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Empty(transport.Requests);
+        }
+        finally
+        {
+            RpcBridge.PlatformOverride = null;
+        }
+    }
+
+    [Fact]
+    public async Task Init_caller_cancel_does_not_cancel_shared_work()
+    {
+        var initEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseInit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new FakeRpcTransport
+        {
+            DefaultHandler = async (requestJson, ct) =>
+            {
+                if (Field(requestJson, "method") == "init")
+                {
+                    initEntered.TrySetResult();
+                    await releaseInit.Task.WaitAsync(ct);
+                }
+
+                return await FakeRpcTransport.EchoSuccess(requestJson);
+            },
+        };
+
+        RpcBridge.PlatformOverride = "android";
+        try
+        {
+            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+            using var cts = new CancellationTokenSource();
+
+            var first = sdk.Init("test-dev-key", cancellationToken: cts.Token);
+            await initEntered.Task;
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+            var second = sdk.Init("test-dev-key");
+            releaseInit.SetResult();
+            await second;
+
+            Assert.Equal(
+                ["setPluginInfo", "init"],
+                transport.Requests.Select(r => Field(r, "method")));
         }
         finally
         {

@@ -7,6 +7,7 @@ using Xunit;
 namespace AppsFlyer.Maui.Tests;
 
 /// <summary>Exact wire method + params each hand-written facade sends, per schema rpc/mappings.</summary>
+[Collection(PlatformOverrideCollection.Name)]
 public sealed class FacadePayloadTests
 {
     private static readonly Dictionary<string, string> AdditionalParameters = new() { ["currency"] = "USD" };
@@ -111,6 +112,10 @@ public sealed class FacadePayloadTests
          "additionalParameters":{"currency":"USD"}}
         """)]
     [InlineData("ios", "oneTimePurchase", """
+        {"product":{"productId":"coins_100"},"transaction":{"transactionId":"tx-1","purchaseType":"oneTimePurchase"},
+         "additionalParameters":{"currency":"USD"}}
+        """)]
+    [InlineData("ios", "one_time_purchase", """
         {"product":{"productId":"coins_100"},"transaction":{"transactionId":"tx-1","purchaseType":"oneTimePurchase"},
          "additionalParameters":{"currency":"USD"}}
         """)]
