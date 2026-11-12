@@ -13,6 +13,7 @@ public sealed class AndroidRpcExecutorTests
     {
         var executor = new AndroidRpcExecutor();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var order = new List<string>();
         var lockObj = new object();
 
@@ -21,9 +22,10 @@ public sealed class AndroidRpcExecutorTests
             using var doc = JsonDocument.Parse(json);
             var method = doc.RootElement.GetProperty("method").GetString()!;
             if (method == "slow")
+            {
+                slowStarted.TrySetResult();
                 await gate.Task.WaitAsync(ct);
-            else
-                await Task.Delay(20, ct);
+            }
 
             lock (lockObj)
                 order.Add(method);
@@ -33,7 +35,7 @@ public sealed class AndroidRpcExecutorTests
         var slow = executor.ExecuteAsync("""{"id":"1","method":"slow","params":{}}""", Invoke, CancellationToken.None);
         var fast = executor.ExecuteAsync("""{"id":"2","method":"fast","params":{}}""", Invoke, CancellationToken.None);
 
-        await Task.Delay(50);
+        await slowStarted.Task.WaitAsync(Timeout);
         gate.SetResult();
 
         await Task.WhenAll(slow, fast);
@@ -44,15 +46,15 @@ public sealed class AndroidRpcExecutorTests
     public async Task Blocking_invoke_does_not_block_the_caller()
     {
         var executor = new AndroidRpcExecutor();
-        using var release = new ManualResetEventSlim();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var task = executor.ExecuteAsync(
             "1",
-            (_, _) => { release.Wait(Timeout); return Task.FromResult("done"); },
+            async (_, _) => { await release.Task; return "done"; },
             CancellationToken.None);
 
         Assert.False(task.IsCompleted);
-        release.Set();
+        release.SetResult();
         Assert.Equal("done", await task.WaitAsync(Timeout));
     }
 

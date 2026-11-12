@@ -107,7 +107,15 @@ public class AppsFlyerMauiShimTest {
             JSONObject envelope = execute(shim, request);
 
             assertFalse(envelope.has("result"));
-            assertTrue(envelope.has("error"));
+            JSONObject error = envelope.getJSONObject("error");
+            assertEquals(
+                    "expected INVALID_PARAMETERS (422) for request=" + request,
+                    RpcErrorCodes.INVALID_PARAMETERS,
+                    error.getInt("code"));
+            assertTrue(
+                    "message should name the JSON parse failure for request=" + request
+                            + ", got: " + error.getString("message"),
+                    error.getString("message").startsWith("Invalid JSON format"));
         }
     }
 }

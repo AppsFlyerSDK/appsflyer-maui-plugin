@@ -45,6 +45,7 @@ public static class MauiAppBuilderExtensions
                     if (intent is not null)
                     {
                         activity.Intent = intent;
+                        _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
                     }
                 });
             });

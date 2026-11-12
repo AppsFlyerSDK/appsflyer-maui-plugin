@@ -38,6 +38,8 @@ public final class AppsFlyerMauiShim {
     public void setContextProvider(ContextProvider provider) {
         synchronized (lock) {
             this.contextProvider = provider;
+            // Drop cached handler so ensureHandler re-snapshots the new provider.
+            this.handler = null;
         }
     }
 

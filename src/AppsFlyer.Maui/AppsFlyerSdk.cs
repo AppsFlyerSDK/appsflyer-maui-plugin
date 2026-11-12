@@ -83,11 +83,10 @@ public sealed partial class AppsFlyerSdk
 
         lock (_initGate)
         {
-            if (_initTask is { IsFaulted: false, IsCanceled: false })
-                return _initTask;
+            if (_initTask is not { IsFaulted: false, IsCanceled: false })
+                _initTask = InitCoreAsync(devKey, appId, CancellationToken.None);
 
-            _initTask = InitCoreAsync(devKey, appId, cancellationToken);
-            return _initTask;
+            return _initTask.WaitAsync(cancellationToken);
         }
     }
 

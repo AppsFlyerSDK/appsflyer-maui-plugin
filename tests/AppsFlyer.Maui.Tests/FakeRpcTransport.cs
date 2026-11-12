@@ -21,6 +21,9 @@ internal sealed class FakeRpcTransport : IRpcTransport
 
     public Task<string> ExecuteAsync(string requestJson, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<string>(cancellationToken);
+
         Requests.Add(requestJson);
 
         if (_scripted.Count > 0)

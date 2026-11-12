@@ -24,7 +24,23 @@ internal sealed class AndroidRpcTransport : IRpcTransport
             requestJson,
             (json, ct) => RpcCallbackTask.Run(
                 json,
-                (request, onResponse) => _shim.ExecuteJson(request, new Callback(onResponse)),
+                (request, onResponse) =>
+                {
+                    // ExecuteJson blocks until the SDK answers; run it off this thread so
+                    // RpcCallbackTask.Run can return the TCS Task and CancelAfter can fire.
+                    _ = Task.Run(() =>
+                    {
+                        var callback = new Callback(onResponse);
+                        try
+                        {
+                            _shim.ExecuteJson(request, callback);
+                        }
+                        finally
+                        {
+                            callback.Dispose();
+                        }
+                    });
+                },
                 ct),
             cancellationToken);
 

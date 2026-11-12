@@ -26,10 +26,10 @@ internal static class RpcCallbackTask
             return Task.FromCanceled<string>(cancellationToken);
 
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registration = cancellationToken.Register(static state =>
+        var registration = cancellationToken.Register(state =>
         {
             var source = (TaskCompletionSource<string>)state!;
-            source.TrySetCanceled();
+            source.TrySetCanceled(cancellationToken);
         }, tcs);
 
         try
@@ -68,8 +68,8 @@ internal sealed class AndroidRpcExecutor
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Shim executeJson blocks until the SDK answers; keep it off the caller (often UI) thread so the timeout can fire.
-            return await Task.Run(() => invoke(requestJson, cancellationToken)).ConfigureAwait(false);
+            // Gate serializes until the RPC Task completes; transport offloads any blocking native work.
+            return await invoke(requestJson, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
