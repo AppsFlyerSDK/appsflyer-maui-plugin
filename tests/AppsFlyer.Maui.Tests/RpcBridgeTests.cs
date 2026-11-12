@@ -20,6 +20,7 @@ public sealed class RpcBridgeTests
         Assert.Null(envelope.Error);
         Assert.NotNull(envelope.Result);
         Assert.True(envelope.Result!.Success);
+        Assert.Equal("x", envelope.Result.Data.GetProperty("uid").GetString());
     }
 
     [Fact]
