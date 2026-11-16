@@ -11,7 +11,7 @@ $(info ~/.dotnet/dotnet not found; falling back to PATH)
 DOTNET := dotnet
 endif
 export ANDROID_HOME ?= $(HOME)/Library/Android/sdk
-export PATH := $(DOTNET_ROOT):$(ANDROID_HOME)/platform-tools:$(ANDROID_HOME)/emulator:$(PATH)
+export PATH := $(if $(DOTNET_ROOT),$(DOTNET_ROOT):)$(ANDROID_HOME)/platform-tools:$(ANDROID_HOME)/emulator:$(PATH)
 CONFIGURATION ?= Debug
 SLN := AppsFlyer.Maui.sln
 FEED := artifacts/local-feed
@@ -61,13 +61,13 @@ test: ## Run Android shim JVM tests and C# tests with coverage (results in tests
 		--verbosity normal
 
 pack: ## Pack Maui + bindings into artifacts/local-feed, then prove AppsFlyer.Maui restores from it (net10.0)
-	mkdir -p $(FEED)
+	rm -rf $(FEED) && mkdir -p $(FEED)
 	$(DOTNET) pack src/AppsFlyer.Maui.Bindings.iOS/AppsFlyer.Maui.Bindings.iOS.csproj -c Release -o $(FEED)
 	$(DOTNET) pack src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Android.csproj -c Release -o $(FEED)
 	$(DOTNET) pack src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -c Release -o $(FEED)
 	rm -rf artifacts/packproof && mkdir -p artifacts/packproof
 	echo '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="AppsFlyer.Maui" Version="$$(Version)" /></ItemGroup></Project>' > artifacts/packproof/PackProof.csproj
-	$(DOTNET) restore artifacts/packproof -s $(FEED) -s https://api.nuget.org/v3/index.json
+	$(DOTNET) restore artifacts/packproof --packages artifacts/packproof/packages -s $(FEED) -s https://api.nuget.org/v3/index.json
 	$(DOTNET) build artifacts/packproof --no-restore
 
 sample-android: ## Build AppsFlyerTestApp for Android (embedded assemblies)
@@ -129,11 +129,11 @@ smoke-android: $(if $(SKIP_BUILD),,sample-android) android-device ## Smoke test 
 smoke-ios: $(if $(SKIP_BUILD),,sample-ios) ios-sim ## Smoke test on iOS simulator: Init, GetSdkVersion, one SDK event (SKIP_BUILD=1 reuses the .app)
 	@test -d "$(IOS_APP)" || { echo "Missing $(IOS_APP); run make sample-ios"; exit 1; }
 	@UDID=$$($(IOS_BOOTED_UDID)); \
-	mkdir -p $(SMOKE_LOGS); log=$(SMOKE_LOGS)/ios.log; rm -f "$$log"; \
+	mkdir -p $(SMOKE_LOGS); log=$(SMOKE_LOGS)/ios.log; rm -f "$$log" "$(SMOKE_LOGS)/ios-stderr.log"; \
 	xcrun simctl install "$$UDID" "$(IOS_APP)"; \
 	trap 'xcrun simctl terminate "$$UDID" $(IOS_APP_ID) >/dev/null 2>&1 || true' EXIT; \
 	SIMCTL_CHILD_AF_SMOKE=1 xcrun simctl launch --terminate-running-process \
-		--stdout="$(CURDIR)/$$log" --stderr="$(CURDIR)/$$log" "$$UDID" $(IOS_APP_ID) >/dev/null; \
+		--stdout="$(CURDIR)/$$log" --stderr="$(CURDIR)/$(SMOKE_LOGS)/ios-stderr.log" "$$UDID" $(IOS_APP_ID) >/dev/null; \
 	$(SMOKE_WAIT)
 
 update-schema: ## Pull the RPC schema into schema/ (the next build regenerates RpcMap; run make test after)
@@ -141,6 +141,7 @@ update-schema: ## Pull the RPC schema into schema/ (the next build regenerates R
 
 alinter: ## Lint C# with Roslynator style + sample (pinned via .config/dotnet-tools.json; https://github.com/dotnet/roslynator)
 	$(DOTNET) tool restore
+	$(DOTNET) restore $(SLN)
 	# ignore-compiler-diagnostics: multi-TFM + bindings confuse Roslynator's compile; make build already owns CS*.
 	# ignored-diagnostics: CA perf / GeneratedRegex / lifecycle unused params / binding-obj namespace noise.
 	$(ROSLYNATOR) analyze $(SLN) \
@@ -152,6 +153,7 @@ alinter: ## Lint C# with Roslynator style + sample (pinned via .config/dotnet-to
 # Branch CI without Android/iOS SDKs (GH runs these as three parallel jobs).
 ci-lint: ## CI lint: Roslynator on net10.0 projects
 	$(DOTNET) tool restore
+	$(DOTNET) restore tests/AppsFlyer.Maui.Tests/AppsFlyer.Maui.Tests.csproj $(CI_PROPS)
 	$(ROSLYNATOR) analyze \
 		src/AppsFlyer.Maui/AppsFlyer.Maui.csproj \
 		tests/AppsFlyer.Maui.Tests/AppsFlyer.Maui.Tests.csproj \
@@ -164,7 +166,7 @@ ci-lint: ## CI lint: Roslynator on net10.0 projects
 
 ci-build: ## CI build: AppsFlyer.Maui + RpcCodegen (net10.0 only; no platform workloads)
 	$(DOTNET) build src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -c Release $(CI_PROPS)
-	$(DOTNET) build tools/RpcCodegen/RpcCodegen.csproj -c Release
+	$(DOTNET) build tools/RpcCodegen/RpcCodegen.csproj -c Release $(CI_PROPS)
 
 ci-test: ## CI test: C# unit tests (TRX under artifacts/test)
 	rm -rf artifacts/test

@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  checks: write
 
 jobs:
   lint:
@@ -29,6 +28,9 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -36,7 +38,8 @@ jobs:
           global-json-file: global.json
       - run: make ci-test
       - uses: dorny/test-reporter@v1
-        if: ${{ !cancelled() }}
+        # al: skip check-run report on fork PRs (read-only GITHUB_TOKEN); use a workflow_run consumer of test-results if fork annotations are needed
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         with:
           name: C# Tests
           path: artifacts/test/**/*.trx

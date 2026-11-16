@@ -11,6 +11,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Isolate AFCiNet10 restores/outputs so make ci never clobbers multi-TFM obj/project.assets.json. -->
+    <BaseIntermediateOutputPath Condition="'$(AFCiNet10)' == 'true'">obj/ci/</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(AFCiNet10)' == 'true'">bin/ci/</BaseOutputPath>
+    <DefaultItemExcludes Condition="'$(AFCiNet10)' == 'true'">$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
     <!-- Default TFM family is .NET 10. net9 is optional for side validation only; do not add it to shipping packages without an explicit decision. -->
   </PropertyGroup>
   <!-- PrivateAssets: analyzers stay local for `make alinter` / IDE; never flow into AppsFlyer.Maui nupkg deps. -->
