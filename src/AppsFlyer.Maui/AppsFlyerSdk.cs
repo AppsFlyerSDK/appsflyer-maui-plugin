@@ -12,6 +12,8 @@ public sealed partial class AppsFlyerSdk
     private readonly RpcBridge _bridge;
     private readonly object _initGate = new();
     private Task? _initTask;
+    private string? _initDevKey;
+    private string? _initAppId;
 
     internal AppsFlyerSdk()
         : this(new RpcBridge())
@@ -26,7 +28,10 @@ public sealed partial class AppsFlyerSdk
         Android = new AndroidApi(_bridge);
         iOS = new IosApi(_bridge);
 #pragma warning restore CA1416
-        WireEvents();
+        _bridge.ConversionDataSuccess = e => Raise(_conversionDataReceived.HandlerOrBuffer(e), e);
+        _bridge.ConversionDataFail = e => Raise(_conversionDataFailed.HandlerOrBuffer(e), e);
+        _bridge.DeepLinkReceived = e => Raise(_deepLinkReceived.HandlerOrBuffer(e), e);
+        _bridge.SessionReady = e => Raise(_sessionReady.HandlerOrBuffer(e), e);
     }
 
     public static AppsFlyerSdk Default { get; } = new();
@@ -42,8 +47,7 @@ public sealed partial class AppsFlyerSdk
     private readonly ReplayEvent<DeepLinkEventArgs> _deepLinkReceived = new();
     private readonly ReplayEvent<SessionReadyEventArgs> _sessionReady = new();
 
-    // The four events below replay the last payload that fired with no subscriber, once, to the first subscriber.
-
+    // Replays the last missed payload once to the first subscriber. Raised on the native callback thread; marshal to UI in the handler if needed.
     public event EventHandler<ConversionDataEventArgs>? ConversionDataReceived
     {
         add => Raise(value, _conversionDataReceived.Add(value));
@@ -70,9 +74,6 @@ public sealed partial class AppsFlyerSdk
 
     internal RpcBridge Bridge => _bridge;
 
-    /// <summary>When set, C# events are raised through this dispatcher.</summary>
-    internal Action<Action>? MainThreadDispatcher { get; set; }
-
     /// <summary>
     /// Idempotent init. Retries after failure. Sends setPluginInfo then init.
     /// Does not register conversion / deep-link / session-ready listeners — call those explicitly.
@@ -85,26 +86,38 @@ public sealed partial class AppsFlyerSdk
 
         lock (_initGate)
         {
-            if (_initTask is not { IsFaulted: false, IsCanceled: false })
-                _initTask = InitCoreAsync(devKey, appId, CancellationToken.None);
+            if (_initTask is { IsFaulted: false, IsCanceled: false })
+            {
+                if (_initDevKey != devKey || _initAppId != appId)
+                {
+                    throw new InvalidOperationException(
+                        "Init was already called with a different devKey or appId; the first Init wins.");
+                }
+            }
+            else
+            {
+                _initTask = InitCoreAsync(devKey, appId);
+            }
 
             return _initTask.WaitAsync(cancellationToken);
         }
     }
 
-    private async Task InitCoreAsync(string devKey, string? appId, CancellationToken cancellationToken)
+    private async Task InitCoreAsync(string devKey, string? appId)
     {
+        _initDevKey = devKey;
+        _initAppId = appId;
+
         if (RpcBridge.CurrentPlatform == "ios" && string.IsNullOrWhiteSpace(appId))
             throw new InvalidOperationException("appId is required on iOS.");
 
-        await SetPluginInfo("xamarin", ResolvePluginVersion(), cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+        await SetPluginInfo("xamarin", ResolvePluginVersion()).ConfigureAwait(false);
 
         var initParams = RpcJson.Object(
             ("devKey", devKey),
             ("appId", RpcBridge.CurrentPlatform == "ios" ? appId : null));
 
-        await _bridge.InvokeAsync("init", initParams, cancellationToken).ConfigureAwait(false);
+        await _bridge.InvokeAsync("init", initParams).ConfigureAwait(false);
     }
 
     public async Task<string?> GenerateInviteLink(
@@ -170,30 +183,14 @@ public sealed partial class AppsFlyerSdk
         return envelope.Result?.Data ?? default;
     }
 
-    private void WireEvents()
-    {
-        _bridge.ConversionDataSuccess = e => Raise(_conversionDataReceived.HandlerOrBuffer(e), e);
-        _bridge.ConversionDataFail = e => Raise(_conversionDataFailed.HandlerOrBuffer(e), e);
-        _bridge.DeepLinkReceived = e => Raise(_deepLinkReceived.HandlerOrBuffer(e), e);
-        _bridge.SessionReady = e => Raise(_sessionReady.HandlerOrBuffer(e), e);
-    }
-
+    // al: native callback thread (RN-style); apps marshal to UI — avoids ANR from main-thread handler work
+    // App handler exceptions must not reach the native callback thread.
     private void Raise<T>(EventHandler<T>? handler, T? args)
         where T : EventArgs
     {
         if (handler is null || args is null)
             return;
 
-        if (MainThreadDispatcher is { } dispatch)
-            dispatch(() => InvokeEach(handler, args));
-        else
-            InvokeEach(handler, args);
-    }
-
-    // App handler exceptions must not reach the native callback thread or the main thread.
-    private void InvokeEach<T>(EventHandler<T> handler, T args)
-        where T : EventArgs
-    {
         foreach (EventHandler<T> subscriber in handler.GetInvocationList())
         {
             try
