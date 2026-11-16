@@ -5,7 +5,7 @@ using Xunit;
 
 namespace AppsFlyer.Maui.Tests;
 
-/// <summary>Native event JSON through <see cref="RpcBridge"/> routing to <see cref="AppsFlyerSdk"/> events: names, replay, dispatch, handler isolation.</summary>
+/// <summary>Native event JSON through <see cref="RpcBridge"/> routing to <see cref="AppsFlyerSdk"/> events: names, replay, handler isolation.</summary>
 public sealed class EventPipelineTests
 {
     private const string ConversionJson = """{"event":"onConversionDataSuccess","data":{"af_status":"secret-status"}}""";
@@ -48,6 +48,12 @@ public sealed class EventPipelineTests
         bridge.HandleNativeEventJson("""{"event":"totallyUnknownEvent","data":{}}""");
         bridge.HandleNativeEventJson("""{"notAnEvent":true}""");
         bridge.HandleNativeEventJson("not-json");
+        Assert.Null(Record.Exception(() =>
+        {
+            bridge.HandleNativeEventJson(null!);
+            bridge.HandleNativeEventJson("");
+            bridge.HandleNativeEventJson("   ");
+        }));
 
         Assert.False(raised);
     }
@@ -65,49 +71,30 @@ public sealed class EventPipelineTests
         Assert.Equal("secret-status", status);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Dispatcher_defers_event_until_queued_action_runs(bool replayed)
+    [Fact]
+    public void Replay_runs_inline_before_later_live_event()
     {
         var sdk = new AppsFlyerSdk();
-        var queue = new Queue<Action>();
-        sdk.MainThreadDispatcher = queue.Enqueue;
         var received = new List<string?>();
-        void Subscribe() => sdk.ConversionDataReceived += (_, e) => received.Add(e.Data["af_status"].GetString());
 
-        if (!replayed)
-            Subscribe();
-        sdk.Bridge.HandleNativeEventJson(ConversionJson);
-        if (replayed)
-        {
-            Assert.Empty(queue);
-            Subscribe();
-        }
+        sdk.Bridge.HandleNativeEventJson("""{"event":"onConversionDataSuccess","data":{"af_status":"replayed"}}""");
+        sdk.ConversionDataReceived += (_, e) => received.Add(e.Data["af_status"].GetString());
+        sdk.Bridge.HandleNativeEventJson("""{"event":"onConversionDataSuccess","data":{"af_status":"live"}}""");
 
-        Assert.Empty(received);
-        queue.Dequeue()();
-        Assert.Equal(["secret-status"], received);
-        Assert.Empty(queue);
+        Assert.Equal(["replayed", "live"], received);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Throwing_handler_does_not_stop_later_handlers_or_escape(bool dispatched)
+    [Fact]
+    public void Throwing_handler_does_not_stop_later_handlers_or_escape()
     {
         var sdk = new AppsFlyerSdk();
         var logger = new CapturingLogger();
-        var queue = new Queue<Action>();
         sdk.Bridge.Logger = logger;
-        sdk.MainThreadDispatcher = dispatched ? queue.Enqueue : null;
         string? second = null;
         sdk.ConversionDataReceived += (_, _) => throw new InvalidOperationException("app bug");
         sdk.ConversionDataReceived += (_, e) => second = e.Data["af_status"].GetString();
 
         Assert.Null(Record.Exception(() => sdk.Bridge.HandleNativeEventJson(ConversionJson)));
-        if (dispatched)
-            Assert.Null(Record.Exception(queue.Dequeue()));
 
         Assert.Equal("secret-status", second);
         var entry = Assert.Single(logger.Entries);

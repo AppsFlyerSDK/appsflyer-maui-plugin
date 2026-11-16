@@ -16,36 +16,12 @@ internal sealed class RpcEnvelope
 }
 
 /// <summary>
-/// Native push envelope: <c>{ event, data? }</c>.
-/// </summary>
-internal sealed class RpcEventEnvelope
-{
-    public string? Event { get; init; }
-
-    public JsonElement Data { get; init; }
-
-    public static RpcEventEnvelope? TryParse(string json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-            return null;
-
-        try
-        {
-            return JsonSerializer.Deserialize(json, RpcJsonContext.Default.RpcEventEnvelope);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-}
-
-/// <summary>
 /// SDK result payload inside the envelope (<c>result</c>).
 /// </summary>
 internal sealed class RpcResult
 {
-    public bool Success { get; init; }
+    /// <summary>Null when the envelope omits <c>success</c> (treated as success).</summary>
+    public bool? Success { get; init; }
 
     public string? Message { get; init; }
 
@@ -72,7 +48,7 @@ internal sealed class RpcProtocolError
     public string? Message { get; init; }
 }
 
-internal sealed record RpcRequest(string Id, string Method, JsonElement Params);
+internal sealed record RpcRequest(string Id, string Method, JsonObject Params);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -80,9 +56,6 @@ internal sealed record RpcRequest(string Id, string Method, JsonElement Params);
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(RpcRequest))]
 [JsonSerializable(typeof(RpcEnvelope))]
-[JsonSerializable(typeof(RpcEventEnvelope))]
-[JsonSerializable(typeof(JsonElement))]
-[JsonSerializable(typeof(JsonObject))]
 internal partial class RpcJsonContext : JsonSerializerContext;
 
 /// <summary>

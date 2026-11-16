@@ -142,9 +142,6 @@ public sealed class DeepLinkParsingTests
         Assert.Null(link.ClickEvent);
     }
 
-    private static DeepLink Parse(string json)
-    {
-        using var doc = JsonDocument.Parse(json);
-        return DeepLink.ParseEventData(doc.RootElement);
-    }
+    private static DeepLink Parse(string json) =>
+        DeepLink.ParseEventData(JsonElement.Parse(json));
 }

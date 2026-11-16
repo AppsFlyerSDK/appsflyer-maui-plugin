@@ -7,8 +7,10 @@ namespace AppsFlyer.Maui.Tests;
 
 /// <summary><see cref="RpcBridge.SendAsync"/>: request ids, envelope parsing, failure mapping, timeout, cancellation.</summary>
 [Collection(PlatformOverrideCollection.Name)]
-public sealed class RpcBridgeTests
+public sealed class RpcBridgeTests : IDisposable
 {
+    public void Dispose() => RpcBridge.PlatformOverride = null;
+
     [Fact]
     public async Task Success_returns_envelope()
     {
@@ -20,7 +22,22 @@ public sealed class RpcBridgeTests
 
         Assert.Null(envelope.Error);
         Assert.NotNull(envelope.Result);
-        Assert.True(envelope.Result!.Success);
+        Assert.Equal(true, envelope.Result!.Success);
+        Assert.Equal("x", envelope.Result.Data.GetProperty("uid").GetString());
+    }
+
+    [Fact]
+    public async Task Result_omitting_success_is_treated_as_success()
+    {
+        var transport = new FakeRpcTransport();
+        transport.EnqueueResponse("""{"id":"maui-0","result":{"data":{"uid":"x"}}}""");
+        var bridge = new RpcBridge(transport);
+
+        var envelope = await bridge.SendAsync("getAppsFlyerUID", "getAppsFlyerUID");
+
+        Assert.Null(envelope.Error);
+        Assert.NotNull(envelope.Result);
+        Assert.Null(envelope.Result!.Success);
         Assert.Equal("x", envelope.Result.Data.GetProperty("uid").GetString());
     }
 
@@ -66,7 +83,6 @@ public sealed class RpcBridgeTests
         Assert.Equal("bad key", ex.Message);
     }
 
-    /// <summary>Feeds the envelope captured from the Android shim (shared with the Java contract test).</summary>
     [Fact]
     public async Task Android_sdk_error_maps_errorCode_to_AppsFlyerException()
     {
@@ -177,25 +193,18 @@ public sealed class RpcBridgeTests
         var transport = new FakeRpcTransport();
         var sdk = new AppsFlyerSdk(new RpcBridge(transport));
 
-        try
-        {
 #pragma warning disable CA1416 // net10.0 test host; PlatformOverride selects wire platform
-            RpcBridge.PlatformOverride = "ios";
-            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.Android.LogSession());
+        RpcBridge.PlatformOverride = "ios";
+        await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.Android.LogSession());
 
-            RpcBridge.PlatformOverride = "android";
-            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.iOS.SetDisableSKAdNetwork(true));
+        RpcBridge.PlatformOverride = "android";
+        await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.iOS.SetDisableSKAdNetwork(true));
 #pragma warning restore CA1416
 
-            RpcBridge.PlatformOverride = "unsupported";
-            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.Start());
+        RpcBridge.PlatformOverride = "unsupported";
+        await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.Start());
 
-            Assert.Empty(transport.Requests);
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        Assert.Empty(transport.Requests);
     }
 
     [Fact]
@@ -203,18 +212,11 @@ public sealed class RpcBridgeTests
     {
         var transport = new FakeRpcTransport();
         var bridge = new RpcBridge(transport);
-
         RpcBridge.PlatformOverride = "android";
-        try
-        {
-            await bridge.InvokeAsync("clearUserPii", RpcJson.Object(("unmapped", "x")));
 
-            Assert.Contains("\"params\":{}", Assert.Single(transport.Requests), StringComparison.Ordinal);
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        await bridge.InvokeAsync("clearUserPii", RpcJson.Object(("unmapped", "x")));
+
+        Assert.Contains("\"params\":{}", Assert.Single(transport.Requests), StringComparison.Ordinal);
     }
 
     [Fact]
