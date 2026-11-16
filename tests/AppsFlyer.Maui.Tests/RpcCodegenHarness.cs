@@ -6,7 +6,7 @@ namespace AppsFlyer.Maui.Tests;
 /// <summary>Runs RpcCodegen against a temp copy of the real schema so tests can mutate it safely.</summary>
 internal sealed class RpcCodegenHarness : IDisposable
 {
-    public const int RealMethodCount = 84;
+    public const int RealMethodCount = Program.ExpectedMethodCount;
 
     public static readonly string RepoRoot = Program.FindRepoRoot();
 
@@ -15,10 +15,7 @@ internal sealed class RpcCodegenHarness : IDisposable
     public RpcCodegenHarness()
     {
         Schema = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "schema", "appsflyer-plugins-rpc-schema.json")))!.AsObject();
-        Directory.CreateDirectory(Path.Combine(_root, "src", "AppsFlyer.Maui"));
-        File.Copy(
-            Path.Combine(RepoRoot, "src", "AppsFlyer.Maui", "NotExposedRpcMethods.cs"),
-            NotExposedPath);
+        Directory.CreateDirectory(_root);
     }
 
     /// <summary>Mutable copy of the real schema; edit before calling <see cref="Run"/>.</summary>
@@ -26,7 +23,7 @@ internal sealed class RpcCodegenHarness : IDisposable
 
     public JsonArray Methods => Schema["methods"]!.AsArray();
 
-    public string NotExposedPath => Path.Combine(_root, "src", "AppsFlyer.Maui", "NotExposedRpcMethods.cs");
+    public HashSet<string> NotExposed { get; } = new(NotExposedRpcMethods.All, StringComparer.Ordinal);
 
     public string GeneratedDir => Path.Combine(_root, "src", "AppsFlyer.Maui", "Generated");
 
@@ -40,7 +37,7 @@ internal sealed class RpcCodegenHarness : IDisposable
     {
         var schemaPath = Path.Combine(_root, "schema.json");
         File.WriteAllText(schemaPath, Schema.ToJsonString());
-        Program.Run(_root, schemaPath, expectedMethodCount ?? Methods.Count);
+        Program.Run(_root, schemaPath, expectedMethodCount ?? Methods.Count, NotExposed);
         return Directory.GetFiles(GeneratedDir)
             .ToDictionary(f => Path.GetFileName(f), File.ReadAllText, StringComparer.Ordinal);
     }
@@ -81,7 +78,8 @@ internal sealed class RpcCodegenHarness : IDisposable
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
         }
     }
 

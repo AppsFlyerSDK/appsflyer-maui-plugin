@@ -1,6 +1,7 @@
 using System.Reflection;
 using AppsFlyer.Maui.Generated;
 using AppsFlyer.Maui.Internal;
+using AppsFlyer.Maui.RpcCodegen;
 using Xunit;
 
 namespace AppsFlyer.Maui.Tests;
@@ -12,16 +13,18 @@ public sealed class FacadeCoverageTests
     public void Every_exposed_method_has_a_csharp_facade()
     {
         var assembly = typeof(AppsFlyerSdk).Assembly;
+        var internalOnly = Program.InternalFacades;
+        Assert.Equal(internalOnly.Count, ExposedRpcMethods.All.Keys.Count(internalOnly.Contains));
 
         var missing = ExposedRpcMethods.All
-            .Where(kv => !HasInstanceMethod(assembly, kv.Value))
+            .Where(kv => !HasInstanceMethod(assembly, kv.Value, internalOnly.Contains(kv.Key)))
             .Select(kv => $"{kv.Key} -> {kv.Value}")
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
 
         Assert.True(
             missing.Count == 0,
-            "ExposedRpcMethods entries without a C# method: " + string.Join(", ", missing));
+            "ExposedRpcMethods entries missing or with wrong visibility: " + string.Join(", ", missing));
     }
 
     [Theory]
@@ -79,12 +82,12 @@ public sealed class FacadeCoverageTests
         }
     }
 
-    private static bool HasInstanceMethod(Assembly assembly, string target)
+    private static bool HasInstanceMethod(Assembly assembly, string target, bool internalOnly)
     {
         var dot = target.IndexOf('.', StringComparison.Ordinal);
         var type = assembly.GetType("AppsFlyer.Maui." + target[..dot]);
         var name = target[(dot + 1)..];
         return type?.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-            .Any(m => m.Name == name && (m.IsPublic || m.IsAssembly)) == true;
+            .Any(m => m.Name == name && (internalOnly ? m.IsAssembly : m.IsPublic)) == true;
     }
 }

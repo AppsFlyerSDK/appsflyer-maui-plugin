@@ -5,6 +5,8 @@
     <!-- AFCiNet10: ubuntu CI has no android/ios workloads; keep the shared TFM only. -->
     <TargetFrameworks Condition="'$(AFCiNet10)' == 'true'">net10.0</TargetFrameworks>
     <TargetFrameworks Condition="'$(AFCiNet10)' != 'true'">net10.0;net10.0-android;net10.0-ios26.0</TargetFrameworks>
+    <IsPackable Condition="'$(AFCiNet10)' == 'true'">false</IsPackable>
+    <SkipRpcCodegen Condition="'$(AFCiNet10)' == 'true'">true</SkipRpcCodegen>
     <Description>AppsFlyer SDK for .NET MAUI (Android and iOS) via the SDK 7 RPC bridge.</Description>
     <!-- Resolves Microsoft.Maui.* on platform TFMs for UseAppsFlyer / lifecycle. -->
     <UseMaui Condition="'$(AFCiNet10)' != 'true'">true</UseMaui>
@@ -43,6 +45,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="NotExposedRpcMethods.cs" />
+    <None Include="NotExposedRpcMethods.cs" />
     <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
   </ItemGroup>
 
@@ -61,15 +65,50 @@
     <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
   </ItemGroup>
 
-  <!-- Regenerate RpcMap before compile. Skip design-time to avoid IDE loops. -->
-  <Target Name="RunRpcCodegen" BeforeTargets="BeforeCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+  <!-- Regenerate RpcMap once before outer dispatch (or single-TFM compile); skip design-time and CI. -->
+  <PropertyGroup>
+    <_RpcCodegenStamp>$(MSBuildThisFileDirectory)obj/rpccodegen.stamp</_RpcCodegenStamp>
+  </PropertyGroup>
+
+  <Target Name="RunRpcCodegen"
+          BeforeTargets="DispatchToInnerBuilds;BeforeCompile"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipRpcCodegen)' != 'true'">
     <PropertyGroup>
-      <_RpcCodegenProject>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\tools\RpcCodegen\RpcCodegen.csproj'))</_RpcCodegenProject>
+      <_RpcCodegenProps Condition="'$(Platform)' != '' and '$(Platform)' != 'AnyCPU'">Platform=AnyCPU</_RpcCodegenProps>
+    </PropertyGroup>
+    <Delete Files="$(_RpcCodegenStamp)"
+            Condition="!Exists('$(MSBuildThisFileDirectory)Generated/RpcMap.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/ExposedRpcMethods.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/AppsFlyerSdk.Rpc.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/AndroidApi.Rpc.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/IosApi.Rpc.g.cs')" />
+    <MSBuild Projects="$(MSBuildThisFileFullPath)"
+             Targets="_RunRpcCodegenCore"
+             Properties="_RpcCodegenSingleton=true;$(_RpcCodegenProps)"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier" />
+  </Target>
+
+  <Target Name="_RunRpcCodegenCore"
+          Inputs="$(MSBuildThisFileDirectory)../../schema/appsflyer-plugins-rpc-schema.json;$(MSBuildThisFileDirectory)NotExposedRpcMethods.cs;$(MSBuildThisFileDirectory)../../tools/RpcCodegen/Program.cs;$(MSBuildThisFileDirectory)../../tools/RpcCodegen/RpcCodegen.csproj"
+          Outputs="$(_RpcCodegenStamp)">
+    <PropertyGroup>
+      <_RpcCodegenProject>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../tools/RpcCodegen/RpcCodegen.csproj'))</_RpcCodegenProject>
       <_DotNetExe>$(DOTNET_HOST_PATH)</_DotNetExe>
       <_DotNetExe Condition="'$(_DotNetExe)' == ''">dotnet</_DotNetExe>
     </PropertyGroup>
-    <Exec Command="&quot;$(_DotNetExe)&quot; run --project &quot;$(_RpcCodegenProject)&quot; -c $(Configuration) --no-launch-profile"
+    <MSBuild Projects="$(_RpcCodegenProject)"
+             Targets="Restore"
+             Properties="MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
+             RemoveProperties="_RpcCodegenSingleton;TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier" />
+    <MSBuild Projects="$(_RpcCodegenProject)"
+             Targets="Build"
+             RemoveProperties="_RpcCodegenSingleton;TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier">
+      <Output TaskParameter="TargetOutputs" PropertyName="_RpcCodegenDll" />
+    </MSBuild>
+    <Exec Command="&quot;$(_DotNetExe)&quot; exec &quot;$(_RpcCodegenDll)&quot;"
           StandardOutputImportance="low" />
+    <MakeDir Directories="$(MSBuildThisFileDirectory)obj" />
+    <Touch Files="$(_RpcCodegenStamp)" AlwaysCreate="true" />
   </Target>
 
 </Project>

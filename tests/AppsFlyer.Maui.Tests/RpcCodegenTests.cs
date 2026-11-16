@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AppsFlyer.Maui.Generated;
+using AppsFlyer.Maui.RpcCodegen;
 using Xunit;
 
 namespace AppsFlyer.Maui.Tests;
@@ -74,8 +75,14 @@ public sealed class RpcCodegenTests
         using var h = new RpcCodegenHarness();
         var facades = Facades(h.Run(Count));
         var schemaNames = h.Methods.Select(Name).ToHashSet(StringComparer.Ordinal);
+        var generatedRpc = facades.Select(f => f.Rpc).ToHashSet(StringComparer.Ordinal);
 
-        Assert.Equal(facades.Count, facades.Select(f => f.Rpc).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(facades.Count, generatedRpc.Count);
+        Assert.Subset(schemaNames, NotExposedRpcMethods.All.ToHashSet(StringComparer.Ordinal));
+        Assert.DoesNotContain(facades, f => Program.HandExposed.ContainsKey(f.Rpc));
+        Assert.Equal(
+            Program.HandExposed.Keys.Order(StringComparer.Ordinal),
+            ExposedRpcMethods.All.Keys.Except(generatedRpc).Order(StringComparer.Ordinal));
         Assert.All(facades, f => Assert.Equal(f.Target, ExposedRpcMethods.All.GetValueOrDefault(f.Rpc)));
         Assert.Equal(
             schemaNames.Except(NotExposedRpcMethods.All).Order(StringComparer.Ordinal),
@@ -211,9 +218,7 @@ public sealed class RpcCodegenTests
     {
         using var h = new RpcCodegenHarness();
         h.Methods.Add(RpcCodegenHarness.NewMethod("setWidgetDebugHooks"));
-        File.WriteAllText(
-            h.NotExposedPath,
-            File.ReadAllText(h.NotExposedPath).Replace("\"onPause\",", "\"onPause\",\n        \"setWidgetDebugHooks\",", StringComparison.Ordinal));
+        h.NotExposed.Add("setWidgetDebugHooks");
 
         var files = h.Run();
 

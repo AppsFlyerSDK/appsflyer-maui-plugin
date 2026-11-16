@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\AppsFlyer.Maui\NotExposedRpcMethods.cs" Link="NotExposedRpcMethods.cs" />
     <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
   </ItemGroup>
 
