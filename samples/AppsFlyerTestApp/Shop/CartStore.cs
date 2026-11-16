@@ -5,15 +5,8 @@ using System.Runtime.CompilerServices;
 
 namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp.Shop;
 
-public sealed class CartLine
-{
-    public required string CartId { get; init; }
-    public required Product Product { get; init; }
-}
-
 public sealed class CartGroup
 {
-    public required string Key { get; init; }
     public required Product Product { get; init; }
     public required int Quantity { get; init; }
 
@@ -27,11 +20,11 @@ public sealed class CartStore : INotifyPropertyChanged
 {
     public static CartStore Instance { get; } = new();
 
-    public ObservableCollection<CartLine> Items { get; } = [];
+    public ObservableCollection<Product> Items { get; } = [];
 
     public int Count => Items.Count;
 
-    public double Total => Items.Sum(i => i.Product.Price);
+    public double Total => Items.Sum(p => p.Price);
 
     public string TotalLabel => $"{Product.FormatPrice(Total)} USD";
 
@@ -44,39 +37,29 @@ public sealed class CartStore : INotifyPropertyChanged
         Items.CollectionChanged += OnCollectionChanged;
     }
 
-    public void Add(Product product)
-    {
-        Items.Add(new CartLine
-        {
-            CartId = $"{product.Name}-{Items.Count}-{DateTime.UtcNow.Ticks}",
-            Product = product,
-        });
-    }
+    public void Add(Product product) => Items.Add(product);
 
     public void RemoveAllMatching(Product product)
     {
         for (var i = Items.Count - 1; i >= 0; i--)
         {
-            var line = Items[i];
-            if (line.Product.Name == product.Name && Math.Abs(line.Product.Price - product.Price) < 0.001)
+            var p = Items[i];
+            if (p.Name == product.Name && Math.Abs(p.Price - product.Price) < 0.001)
                 Items.RemoveAt(i);
         }
     }
 
     public void Clear() => Items.Clear();
 
-    public IReadOnlyList<CartGroup> Grouped()
-    {
-        return Items
-            .GroupBy(i => $"{i.Product.Name}|{i.Product.Price}")
+    public IReadOnlyList<CartGroup> Grouped() =>
+        Items
+            .GroupBy(p => $"{p.Name}|{p.Price}")
             .Select(g => new CartGroup
             {
-                Key = g.Key,
-                Product = g.First().Product,
+                Product = g.First(),
                 Quantity = g.Count(),
             })
             .ToList();
-    }
 
     void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {

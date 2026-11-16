@@ -45,13 +45,13 @@ public partial class CartPage : ContentPage
         CheckoutButton.Text = _cart.CheckoutLabel;
     }
 
-    async void OnDeleteInvoked(object? sender, EventArgs e)
+    void OnDeleteInvoked(object? sender, EventArgs e)
     {
         if (sender is not BindableObject { BindingContext: CartGroup group })
             return;
         ShopAnalytics.Log(ShopAnalytics.RemovedFromCart, group.Product);
         _cart.RemoveAllMatching(group.Product);
-        await Navigation.PopAsync();
+        Refresh();
     }
 
     void OnCheckoutClicked(object? sender, EventArgs e)

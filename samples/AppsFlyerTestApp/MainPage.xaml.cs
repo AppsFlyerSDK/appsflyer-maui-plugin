@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using AppsFlyer.Maui.Samples.AppsFlyerTestApp.Shop;
 
@@ -7,28 +9,54 @@ public partial class MainPage : ContentPage
 {
     static int _sdkStarted;
     readonly CartStore _cart = CartStore.Instance;
+    Window? _window;
 
     public MainPage()
     {
         InitializeComponent();
-        _cart.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName is nameof(CartStore.Count) or null)
-                RefreshBadge();
-        };
         RefreshBadge();
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        if (_window is null)
+        {
+            _cart.PropertyChanged -= OnCartPropertyChanged;
+            _cart.PropertyChanged += OnCartPropertyChanged;
+            AppsFlyerSdk.Default.ConversionDataReceived -= OnConversionData;
+            AppsFlyerSdk.Default.ConversionDataReceived += OnConversionData;
+            AppsFlyerSdk.Default.DeepLinkReceived -= OnDeepLink;
+            AppsFlyerSdk.Default.DeepLinkReceived += OnDeepLink;
+            if (Window is { } window)
+            {
+                _window = window;
+                window.Destroying += OnWindowDestroying;
+            }
+        }
+
         RefreshBadge();
         if (Interlocked.Exchange(ref _sdkStarted, 1) == 0)
-        {
-            AppsFlyerSdk.Default.ConversionDataReceived += OnConversionData;
-            AppsFlyerSdk.Default.DeepLinkReceived += OnDeepLink;
             _ = TestAppRunner.RunAsync();
+    }
+
+    void OnWindowDestroying(object? sender, EventArgs e)
+    {
+        if (_window is not null)
+        {
+            _window.Destroying -= OnWindowDestroying;
+            _window = null;
         }
+
+        _cart.PropertyChanged -= OnCartPropertyChanged;
+        AppsFlyerSdk.Default.ConversionDataReceived -= OnConversionData;
+        AppsFlyerSdk.Default.DeepLinkReceived -= OnDeepLink;
+    }
+
+    void OnCartPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(CartStore.Count) or null)
+            RefreshBadge();
     }
 
     void RefreshBadge()
@@ -121,7 +149,12 @@ public partial class MainPage : ContentPage
 
     static double ReadDiscount(IReadOnlyDictionary<string, JsonElement> data)
     {
-        var raw = ReadString(data, "af_discount");
-        return double.TryParse(raw, out var d) ? d : 0;
+        if (!data.TryGetValue("af_discount", out var value))
+            return 0;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var n))
+            return n;
+        if (value.ValueKind == JsonValueKind.String && double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+            return d;
+        return 0;
     }
 }

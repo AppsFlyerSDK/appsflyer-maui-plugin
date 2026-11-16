@@ -43,6 +43,7 @@ internal static class TestAppRunner
             var conversionSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var firstEvent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startInvoked = 0;
 
             void OnConversion(object? _, ConversionDataEventArgs e)
             {
@@ -66,6 +67,9 @@ internal static class TestAppRunner
             {
                 firstEvent.TrySetResult(nameof(AppsFlyerSdk.SessionReady));
                 sessionReady.TrySetResult();
+                if (Interlocked.CompareExchange(ref startInvoked, 1, 0) != 0)
+                    return;
+
                 try
                 {
                     await StartAfterAttAsync(sdk).ConfigureAwait(false);
@@ -116,18 +120,16 @@ internal static class TestAppRunner
 
                 var readyCompleted = await Task.WhenAny(sessionReady.Task, Task.Delay(TimeSpan.FromSeconds(15)))
                     .ConfigureAwait(false);
-                if (readyCompleted != sessionReady.Task)
+                if (readyCompleted != sessionReady.Task && Interlocked.CompareExchange(ref startInvoked, 1, 0) == 0)
                 {
+                    sdk.SessionReady -= OnSessionReady;
                     Log("SessionReady timed out; calling Start explicitly");
                     await StartAfterAttAsync(sdk).ConfigureAwait(false);
                     started.TrySetResult();
                 }
                 else
                 {
-                    var startCompleted = await Task.WhenAny(started.Task, Task.Delay(TimeSpan.FromSeconds(10)))
-                        .ConfigureAwait(false);
-                    if (startCompleted != started.Task)
-                        Log("Start from SessionReady timed out");
+                    await started.Task.ConfigureAwait(false);
                 }
 
                 var version = await sdk.GetSdkVersion().ConfigureAwait(false);
@@ -202,7 +204,7 @@ internal static class TestAppRunner
         await MainThread.InvokeOnMainThreadAsync(async () =>
         {
             var status = ATTrackingManager.TrackingAuthorizationStatus;
-            if (status == ATTrackingManagerAuthorizationStatus.NotDetermined)
+            if (!SmokeMode && status == ATTrackingManagerAuthorizationStatus.NotDetermined)
             {
                 status = await ATTrackingManager.RequestTrackingAuthorizationAsync().ConfigureAwait(true);
             }
@@ -210,7 +212,7 @@ internal static class TestAppRunner
             Log($"ATT → {status}");
         }).ConfigureAwait(false);
 #endif
-        await sdk.Start().ConfigureAwait(false);
+        await sdk.Start().WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
     }
 
     static void Smoke(string message)
