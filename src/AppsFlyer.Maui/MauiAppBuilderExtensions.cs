@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.LifecycleEvents;
 
 namespace AppsFlyer.Maui;
@@ -21,12 +22,8 @@ public static class MauiAppBuilderExtensions
         // Set on Default early so lifecycle hooks can call it before first DI resolve.
         AppsFlyerSdk.Default.MainThreadDispatcher = DispatchMain;
 
-        builder.Services.AddSingleton(sp =>
-        {
-            var sdk = AppsFlyerSdk.Default;
-            sdk.Bridge.Logger = sp.GetService<ILogger<AppsFlyerSdk>>() ?? sdk.Bridge.Logger;
-            return sdk;
-        });
+        builder.Services.AddSingleton<IMauiInitializeService, LoggerInitializer>();
+        builder.Services.AddSingleton(_ => AppsFlyerSdk.Default);
 
         builder.ConfigureLifecycleEvents(events =>
         {
@@ -35,7 +32,7 @@ public static class MauiAppBuilderExtensions
             {
                 android.OnCreate((activity, savedInstanceState) =>
                 {
-                    if (IsLauncherActivity(activity))
+                    if (savedInstanceState is null && IsLauncherActivity(activity))
                     {
                         _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
                     }
@@ -52,37 +49,63 @@ public static class MauiAppBuilderExtensions
 #elif IOS
             events.AddiOS(ios =>
             {
-                static bool Forward(string? url, Func<string, Task> rpc)
+                static bool ForwardUrl(string? url, IReadOnlyDictionary<string, object?>? options = null)
                 {
                     if (!string.IsNullOrEmpty(url))
                     {
-                        _ = SafeLifecycle(() => rpc(url));
+                        _ = SafeLifecycle(() => AppsFlyerSdk.Default.iOS.HandleOpenUrl(url, options));
                     }
 
-                    return true;
+                    return false;
+                }
+
+                static bool ForwardActivity(Foundation.NSUserActivity? userActivity)
+                {
+                    if (userActivity?.WebPageUrl?.AbsoluteString is { Length: > 0 } url)
+                    {
+                        _ = SafeLifecycle(() =>
+                            AppsFlyerSdk.Default.iOS.ContinueUserActivity(url, userActivity.ActivityType));
+                    }
+
+                    return false;
                 }
 
                 ios.FinishedLaunching((app, launchOptions) =>
                 {
                     _ = SafeLifecycle(() =>
                         AppsFlyerSdk.Default.iOS.HandleLaunchOptions(ToStringObjectMap(launchOptions)));
-                    return false;
+                    return true;
                 });
-                ios.OpenUrl((app, url, options) =>
-                    Forward(url.AbsoluteString, u => AppsFlyerSdk.Default.iOS.HandleOpenUrl(u)));
+                ios.OpenUrl((app, url, options) => ForwardUrl(url.AbsoluteString, ToStringObjectMap(options)));
+                ios.SceneWillConnect((scene, session, connectionOptions) =>
+                {
+                    if (connectionOptions?.UrlContexts is { } urlContexts)
+                    {
+                        foreach (var ctx in urlContexts)
+                        {
+                            ForwardUrl(ctx.Url?.AbsoluteString, SceneUrlOptions(ctx));
+                        }
+                    }
+
+                    if (connectionOptions?.UserActivities is { } userActivities)
+                    {
+                        foreach (var activity in userActivities)
+                        {
+                            ForwardActivity(activity);
+                        }
+                    }
+                });
                 ios.SceneOpenUrl((scene, urlContexts) =>
                 {
                     foreach (var ctx in urlContexts)
                     {
-                        Forward(ctx.Url?.AbsoluteString, u => AppsFlyerSdk.Default.iOS.HandleOpenUrl(u));
+                        ForwardUrl(ctx.Url?.AbsoluteString, SceneUrlOptions(ctx));
                     }
 
-                    return true;
+                    return false;
                 });
-                ios.ContinueUserActivity((app, userActivity, restorationHandler) =>
-                    Forward(userActivity.WebPageUrl?.AbsoluteString, u => AppsFlyerSdk.Default.iOS.ContinueUserActivity(u, userActivity.ActivityType)));
-                ios.SceneContinueUserActivity((scene, userActivity) =>
-                    Forward(userActivity.WebPageUrl?.AbsoluteString, u => AppsFlyerSdk.Default.iOS.ContinueUserActivity(u, userActivity.ActivityType)));
+                ios.ContinueUserActivity((app, userActivity, restorationHandler) => ForwardActivity(userActivity));
+                ios.SceneContinueUserActivity((scene, userActivity) => ForwardActivity(userActivity));
             });
 #else
             _ = events;
@@ -118,9 +141,62 @@ public static class MauiAppBuilderExtensions
 #endif
 
 #if IOS
+    private static IReadOnlyDictionary<string, object?>? SceneUrlOptions(UIKit.UIOpenUrlContext ctx) =>
+        ctx.Options?.SourceApplication is { Length: > 0 } sourceApp
+            ? new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["UIApplicationOpenURLOptionsSourceApplicationKey"] = sourceApp,
+            }
+            : null;
+
     private static IReadOnlyDictionary<string, object?>? ToStringObjectMap(Foundation.NSDictionary? launchOptions) =>
-        launchOptions is null || launchOptions.Count == 0
-            ? null
-            : launchOptions.ToDictionary(kv => kv.Key.ToString(), kv => (object?)kv.Value?.ToString(), StringComparer.Ordinal);
+        launchOptions is null || launchOptions.Count == 0 ? null : ConvertDictionary(launchOptions);
+
+    private static Dictionary<string, object?> ConvertDictionary(Foundation.NSDictionary dictionary) =>
+        dictionary.ToDictionary(kv => kv.Key.ToString(), kv => ConvertObject(kv.Value), StringComparer.Ordinal);
+
+    private static object?[] ConvertArray(Foundation.NSArray array)
+    {
+        var items = new object?[(int)array.Count];
+        for (var i = 0; i < items.Length; i++)
+        {
+            items[i] = ConvertObject(array.GetItem<Foundation.NSObject>((nuint)i));
+        }
+
+        return items;
+    }
+
+    private static object? ConvertObject(Foundation.NSObject? value) => value switch
+    {
+        null or Foundation.NSNull => null,
+        Foundation.NSDictionary dict => ConvertDictionary(dict),
+        Foundation.NSArray arr => ConvertArray(arr),
+        Foundation.NSString str => str.ToString(),
+        Foundation.NSNumber num => ConvertNumber(num),
+        Foundation.NSUrl url => url.AbsoluteString,
+        _ => value.ToString(),
+    };
+
+    private static object ConvertNumber(Foundation.NSNumber num)
+    {
+        if (num.Handle == Foundation.NSNumber.FromBoolean(true).Handle)
+            return true;
+        if (num.Handle == Foundation.NSNumber.FromBoolean(false).Handle)
+            return false;
+
+        return num.ObjCType switch
+        {
+            "B" => num.BoolValue,
+            "f" or "d" => num.DoubleValue,
+            "Q" => num.UInt64Value,
+            _ => num.Int64Value,
+        };
+    }
 #endif
+
+    private sealed class LoggerInitializer : IMauiInitializeService
+    {
+        public void Initialize(IServiceProvider services) =>
+            AppsFlyerSdk.Default.Bridge.Logger = services.GetService<ILogger<AppsFlyerSdk>>() ?? AppsFlyerSdk.Default.Bridge.Logger;
+    }
 }
