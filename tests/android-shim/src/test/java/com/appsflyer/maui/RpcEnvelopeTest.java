@@ -2,14 +2,17 @@ package com.appsflyer.maui;
 
 import com.appsflyer.pluginbridge.model.RpcResponse;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -55,6 +58,13 @@ public class RpcEnvelopeTest {
     }
 
     @Test
+    public void sdkErrorOmitsNullOrEmptyMessage() throws Exception {
+        String expected = "{\"result\":{\"success\":false,\"errorType\":\"sdk_error\",\"errorCode\":40}}";
+        assertJsonEqual(expected, RpcEnvelope.sdkError(40, null));
+        assertJsonEqual(expected, RpcEnvelope.sdkError(40, ""));
+    }
+
+    @Test
     public void voidSuccessPutsNullData() throws Exception {
         JSONObject envelope = new JSONObject(RpcEnvelope.from(RpcResponse.VoidSuccess.INSTANCE));
         assertTrue(envelope.getJSONObject("result").getBoolean("success"));
@@ -71,9 +81,23 @@ public class RpcEnvelopeTest {
         Map<String, Object> map = new TreeMap<>();
         for (Iterator<String> keys = json.keys(); keys.hasNext(); ) {
             String key = keys.next();
-            Object value = json.get(key);
-            map.put(key, value instanceof JSONObject ? canonical((JSONObject) value) : value);
+            map.put(key, canonicalValue(json.get(key)));
         }
         return map;
+    }
+
+    private static Object canonicalValue(Object value) throws Exception {
+        if (value instanceof JSONObject) {
+            return canonical((JSONObject) value);
+        }
+        if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            List<Object> list = new ArrayList<>(array.length());
+            for (int i = 0; i < array.length(); i++) {
+                list.add(canonicalValue(array.get(i)));
+            }
+            return list;
+        }
+        return value;
     }
 }

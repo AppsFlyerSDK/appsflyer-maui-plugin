@@ -67,8 +67,10 @@ final class RpcEnvelope {
         try {
             JSONObject result = new JSONObject();
             result.put("success", false);
-            result.put("message", message != null ? message : "");
-            result.put("error", message != null ? message : "");
+            if (message != null && !message.isEmpty()) {
+                result.put("message", message);
+                result.put("error", message);
+            }
             result.put("errorType", "sdk_error");
             result.put("errorCode", code);
             JSONObject envelope = new JSONObject();

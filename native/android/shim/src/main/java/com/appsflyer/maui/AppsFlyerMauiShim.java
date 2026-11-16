@@ -8,6 +8,8 @@ import com.appsflyer.pluginbridge.model.RpcErrorCodes;
 import com.appsflyer.pluginbridge.model.RpcResponse;
 import com.appsflyer.pluginbridge.parser.JsonRpcRequestParser;
 
+import java.util.Objects;
+
 import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
 import kotlin.jvm.functions.Function1;
@@ -48,6 +50,7 @@ public final class AppsFlyerMauiShim {
     }
 
     public void executeJson(String request, JsonCallback callback) {
+        Objects.requireNonNull(callback, "callback");
         String envelope;
         try {
             AppsFlyerRpcHandler rpc = ensureHandler();
@@ -80,7 +83,11 @@ public final class AppsFlyerMauiShim {
             Function0<Context> contextFn = new Function0<Context>() {
                 @Override
                 public Context invoke() {
-                    return provider.getContext();
+                    Context ctx = provider.getContext();
+                    if (ctx == null) {
+                        throw new IllegalStateException("ContextProvider returned null Context");
+                    }
+                    return ctx;
                 }
             };
             Function1<String, Unit> notifier = new Function1<String, Unit>() {

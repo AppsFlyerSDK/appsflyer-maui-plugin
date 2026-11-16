@@ -73,6 +73,62 @@ public class AppsFlyerMauiShimTest {
     }
 
     @Test
+    public void setContextProviderInvalidatesCachedHandlerAndRejectsNullContext() throws Exception {
+        AppsFlyerMauiShim shim = new AppsFlyerMauiShim();
+        shim.setContextProvider(new AppsFlyerMauiShim.ContextProvider() {
+            @Override
+            public Context getContext() {
+                return new ContextWrapper(null);
+            }
+        });
+        assertEquals(
+                RpcErrorCodes.INVALID_PARAMETERS,
+                execute(shim, "{not json").getJSONObject("error").getInt("code"));
+
+        shim.setContextProvider(throwingProvider("swapped"));
+        JSONObject swapped = execute(shim, UID_REQUEST).getJSONObject("error");
+        assertEquals(RpcErrorCodes.INTERNAL_ERROR, swapped.getInt("code"));
+        assertEquals("swapped", swapped.getString("message"));
+
+        shim.setContextProvider(new AppsFlyerMauiShim.ContextProvider() {
+            @Override
+            public Context getContext() {
+                return null;
+            }
+        });
+        JSONObject nullCtx = execute(shim, UID_REQUEST).getJSONObject("error");
+        assertEquals(RpcErrorCodes.INTERNAL_ERROR, nullCtx.getInt("code"));
+        assertEquals("ContextProvider returned null Context", nullCtx.getString("message"));
+
+        shim.setContextProvider(null);
+        JSONObject cleared = execute(shim, SDK_VERSION_REQUEST).getJSONObject("error");
+        assertEquals(RpcErrorCodes.SDK_NOT_INITIALIZED, cleared.getInt("code"));
+        assertEquals("ContextProvider is not set", cleared.getString("message"));
+    }
+
+    @Test
+    public void nullCallbackThrowsBeforeInvokingContextProvider() {
+        final boolean[] invoked = {false};
+        AppsFlyerMauiShim shim = new AppsFlyerMauiShim();
+        shim.setContextProvider(new AppsFlyerMauiShim.ContextProvider() {
+            @Override
+            public Context getContext() {
+                invoked[0] = true;
+                return new ContextWrapper(null);
+            }
+        });
+
+        try {
+            shim.executeJson(UID_REQUEST, null);
+            fail("expected NullPointerException for null callback");
+        } catch (NullPointerException e) {
+            assertEquals("callback", e.getMessage());
+        }
+
+        assertFalse("ContextProvider must not be invoked when callback is null", invoked[0]);
+    }
+
+    @Test
     public void throwingCallbackIsInvokedOnceAndExceptionPropagates() {
         final List<String> results = new ArrayList<>();
         AppsFlyerMauiShim.JsonCallback callback = new AppsFlyerMauiShim.JsonCallback() {
