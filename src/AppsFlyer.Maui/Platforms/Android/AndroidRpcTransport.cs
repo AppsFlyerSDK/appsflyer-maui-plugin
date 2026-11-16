@@ -27,11 +27,11 @@ internal sealed class AndroidRpcTransport : IRpcTransport
     {
         ArgumentNullException.ThrowIfNull(requestJson);
 
+        // al: in-flight cancel waits for native completion so the serial gate stays correct
         return _executor.ExecuteAsync(
-                requestJson,
-                (json, ct) => Task.Run(() => InvokeShim(json), ct),
-                cancellationToken)
-            .WaitAsync(cancellationToken);
+            requestJson,
+            (json, _) => Task.Run(() => InvokeShim(json), CancellationToken.None),
+            cancellationToken);
     }
 
     private string InvokeShim(string request)
