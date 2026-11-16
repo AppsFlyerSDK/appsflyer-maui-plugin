@@ -6,6 +6,7 @@ using Xunit;
 namespace AppsFlyer.Maui.Tests;
 
 /// <summary><see cref="RpcBridge.SendAsync"/>: request ids, envelope parsing, failure mapping, timeout, cancellation.</summary>
+[Collection(PlatformOverrideCollection.Name)]
 public sealed class RpcBridgeTests
 {
     [Fact]
@@ -145,7 +146,8 @@ public sealed class RpcBridgeTests
         var send = bridge.SendAsync("start", "start", cancellationToken: cts.Token);
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send);
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send);
+        Assert.Equal(cts.Token, ex.CancellationToken);
     }
 
     [Fact]
@@ -167,6 +169,52 @@ public sealed class RpcBridgeTests
         await Assert.ThrowsAsync<PlatformNotSupportedException>(() => bridge.SendAsync("setSharingFilter", null));
 
         Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task Unsupported_platform_facade_calls_throw_PlatformNotSupportedException_without_calling_transport()
+    {
+        var transport = new FakeRpcTransport();
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+
+        try
+        {
+#pragma warning disable CA1416 // net10.0 test host; PlatformOverride selects wire platform
+            RpcBridge.PlatformOverride = "ios";
+            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.Android.LogSession());
+
+            RpcBridge.PlatformOverride = "android";
+            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.iOS.SetDisableSKAdNetwork(true));
+#pragma warning restore CA1416
+
+            RpcBridge.PlatformOverride = "unsupported";
+            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => sdk.Start());
+
+            Assert.Empty(transport.Requests);
+        }
+        finally
+        {
+            RpcBridge.PlatformOverride = null;
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_with_empty_mappings_drops_unmapped_parameters()
+    {
+        var transport = new FakeRpcTransport();
+        var bridge = new RpcBridge(transport);
+
+        RpcBridge.PlatformOverride = "android";
+        try
+        {
+            await bridge.InvokeAsync("clearUserPii", RpcJson.Object(("unmapped", "x")));
+
+            Assert.Contains("\"params\":{}", Assert.Single(transport.Requests), StringComparison.Ordinal);
+        }
+        finally
+        {
+            RpcBridge.PlatformOverride = null;
+        }
     }
 
     [Fact]

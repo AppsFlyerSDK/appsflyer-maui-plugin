@@ -69,8 +69,8 @@ internal sealed class RpcBridge
         CancellationToken cancellationToken = default)
     {
         var platformRpc = RpcMap.ForPlatform(schemaName, CurrentPlatform);
-        if (platformRpc is { Mappings.Count: > 0 })
-            parameters = RpcResolver.ApplyMappings(parameters ?? new JsonObject(), platformRpc.Mappings);
+        if (platformRpc is not null && parameters is not null)
+            parameters = RpcResolver.ApplyMappings(parameters, platformRpc.Mappings);
 
         JsonElement? json = parameters is null
             ? null
@@ -125,6 +125,10 @@ internal sealed class RpcBridge
             {
                 throw new TimeoutException(
                     $"RPC call '{method}' (id={id}) timed out after {_timeout.TotalSeconds} seconds.");
+            }
+            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(ex.Message, ex, cancellationToken);
             }
 
             RpcEnvelope envelope;

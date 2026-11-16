@@ -26,11 +26,9 @@ internal static class RpcCallbackTask
             return Task.FromCanceled<string>(cancellationToken);
 
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registration = cancellationToken.Register(state =>
-        {
-            var source = (TaskCompletionSource<string>)state!;
-            source.TrySetCanceled(cancellationToken);
-        }, tcs);
+        var registration = cancellationToken.Register(
+            static (state, token) => ((TaskCompletionSource<string>)state!).TrySetCanceled(token),
+            tcs);
 
         try
         {

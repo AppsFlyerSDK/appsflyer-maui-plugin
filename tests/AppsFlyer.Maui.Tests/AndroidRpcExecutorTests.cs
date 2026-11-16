@@ -46,16 +46,34 @@ public sealed class AndroidRpcExecutorTests
     public async Task Blocking_invoke_does_not_block_the_caller()
     {
         var executor = new AndroidRpcExecutor();
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var secondInvoked = false;
 
-        var task = executor.ExecuteAsync(
+        var first = executor.ExecuteAsync(
             "1",
-            async (_, _) => { await release.Task; return "done"; },
+            (_, _) => Task.Run(() =>
+            {
+                entered.TrySetResult();
+                Assert.True(release.Wait(Timeout));
+                return "done";
+            }),
+            CancellationToken.None);
+        var second = executor.ExecuteAsync(
+            "2",
+            (_, _) => { secondInvoked = true; return Task.FromResult("next"); },
             CancellationToken.None);
 
-        Assert.False(task.IsCompleted);
-        release.SetResult();
-        Assert.Equal("done", await task.WaitAsync(Timeout));
+        Assert.False(first.IsCompleted);
+        await entered.Task.WaitAsync(Timeout);
+        Assert.False(first.IsCompleted);
+        Assert.False(secondInvoked);
+
+        release.Set();
+
+        Assert.Equal("done", await first.WaitAsync(Timeout));
+        Assert.Equal("next", await second.WaitAsync(Timeout));
+        Assert.True(secondInvoked);
     }
 
     [Fact]
