@@ -1,7 +1,4 @@
-using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
 
 namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp.Shop;
 
@@ -20,11 +17,11 @@ public sealed class CartStore : INotifyPropertyChanged
 {
     public static CartStore Instance { get; } = new();
 
-    public ObservableCollection<Product> Items { get; } = [];
+    readonly List<Product> _items = [];
 
-    public int Count => Items.Count;
+    public int Count => _items.Count;
 
-    public double Total => Items.Sum(p => p.Price);
+    public double Total => _items.Sum(p => p.Price);
 
     public string TotalLabel => $"{Product.FormatPrice(Total)} USD";
 
@@ -32,27 +29,26 @@ public sealed class CartStore : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    CartStore()
+    public void Add(Product product)
     {
-        Items.CollectionChanged += OnCollectionChanged;
+        _items.Add(product);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Count)));
     }
-
-    public void Add(Product product) => Items.Add(product);
 
     public void RemoveAllMatching(Product product)
     {
-        for (var i = Items.Count - 1; i >= 0; i--)
-        {
-            var p = Items[i];
-            if (p.Name == product.Name && Math.Abs(p.Price - product.Price) < 0.001)
-                Items.RemoveAt(i);
-        }
+        _items.RemoveAll(p => p.Name == product.Name && Math.Abs(p.Price - product.Price) < 0.001);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Count)));
     }
 
-    public void Clear() => Items.Clear();
+    public void Clear()
+    {
+        _items.Clear();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Count)));
+    }
 
     public IReadOnlyList<CartGroup> Grouped() =>
-        Items
+        _items
             .GroupBy(p => $"{p.Name}|{p.Price}")
             .Select(g => new CartGroup
             {
@@ -60,15 +56,4 @@ public sealed class CartStore : INotifyPropertyChanged
                 Quantity = g.Count(),
             })
             .ToList();
-
-    void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        OnPropertyChanged(nameof(Count));
-        OnPropertyChanged(nameof(Total));
-        OnPropertyChanged(nameof(TotalLabel));
-        OnPropertyChanged(nameof(CheckoutLabel));
-    }
-
-    void OnPropertyChanged([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

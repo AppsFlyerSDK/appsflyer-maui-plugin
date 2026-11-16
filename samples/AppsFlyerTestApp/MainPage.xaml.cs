@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
 using AppsFlyer.Maui.Samples.AppsFlyerTestApp.Shop;
@@ -14,7 +13,6 @@ public partial class MainPage : ContentPage
     public MainPage()
     {
         InitializeComponent();
-        RefreshBadge();
     }
 
     protected override void OnAppearing()
@@ -22,8 +20,6 @@ public partial class MainPage : ContentPage
         base.OnAppearing();
         if (_window is null)
         {
-            _cart.PropertyChanged -= OnCartPropertyChanged;
-            _cart.PropertyChanged += OnCartPropertyChanged;
             AppsFlyerSdk.Default.ConversionDataReceived -= OnConversionData;
             AppsFlyerSdk.Default.ConversionDataReceived += OnConversionData;
             AppsFlyerSdk.Default.DeepLinkReceived -= OnDeepLink;
@@ -35,7 +31,6 @@ public partial class MainPage : ContentPage
             }
         }
 
-        RefreshBadge();
         if (Interlocked.Exchange(ref _sdkStarted, 1) == 0)
             _ = TestAppRunner.RunAsync();
     }
@@ -48,32 +43,15 @@ public partial class MainPage : ContentPage
             _window = null;
         }
 
-        _cart.PropertyChanged -= OnCartPropertyChanged;
         AppsFlyerSdk.Default.ConversionDataReceived -= OnConversionData;
         AppsFlyerSdk.Default.DeepLinkReceived -= OnDeepLink;
-    }
-
-    void OnCartPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(CartStore.Count) or null)
-            RefreshBadge();
-    }
-
-    void RefreshBadge()
-    {
-        Dispatcher.Dispatch(() =>
-        {
-            CartBadgeLabel.Text = _cart.Count.ToString();
-            CartBadge.IsVisible = true;
-        });
     }
 
     void OnAddToCartClicked(object? sender, EventArgs e)
     {
         if (sender is not BindableObject { BindingContext: Product product })
             return;
-        ShopAnalytics.Log(ShopAnalytics.AddedToCart, product);
-        _cart.Add(product);
+        AddToCart(product);
     }
 
     async void OnProductImageTapped(object? sender, TappedEventArgs e)
@@ -132,13 +110,8 @@ public partial class MainPage : ContentPage
         Dispatcher.Dispatch(() => _ = Navigation.PushAsync(new ItemPage(product, AddToCart, discount)));
     }
 
-    static bool IsFirstLaunch(IReadOnlyDictionary<string, JsonElement> data)
-    {
-        if (!data.TryGetValue("is_first_launch", out var value))
-            return false;
-        var raw = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
-        return bool.TryParse(raw, out var first) && first;
-    }
+    static bool IsFirstLaunch(IReadOnlyDictionary<string, JsonElement> data) =>
+        bool.TryParse(ReadString(data, "is_first_launch"), out var first) && first;
 
     static string? ReadString(IReadOnlyDictionary<string, JsonElement> data, string key)
     {
