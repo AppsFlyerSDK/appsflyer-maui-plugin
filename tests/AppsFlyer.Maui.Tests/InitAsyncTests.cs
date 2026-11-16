@@ -119,6 +119,35 @@ public sealed class InitAsyncTests
     }
 
     [Fact]
+    public async Task Init_precancelled_token_returns_canceled_without_sending_rpcs()
+    {
+        var transport = new FakeRpcTransport();
+
+        RpcBridge.PlatformOverride = "android";
+        try
+        {
+            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => sdk.Init("test-dev-key", cancellationToken: cts.Token));
+            Assert.Equal(cts.Token, ex.CancellationToken);
+            Assert.Empty(transport.Requests);
+
+            await sdk.Init("test-dev-key");
+
+            Assert.Equal(
+                ["setPluginInfo", "init"],
+                transport.Requests.Select(r => Field(r, "method")));
+        }
+        finally
+        {
+            RpcBridge.PlatformOverride = null;
+        }
+    }
+
+    [Fact]
     public async Task Init_caller_cancel_does_not_cancel_shared_work()
     {
         var initEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -144,7 +173,7 @@ public sealed class InitAsyncTests
             using var cts = new CancellationTokenSource();
 
             var first = sdk.Init("test-dev-key", cancellationToken: cts.Token);
-            await initEntered.Task;
+            await initEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             cts.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
 

@@ -31,6 +31,7 @@ public sealed class DeepLinkParsingTests
     [Theory]
     [InlineData("""{"status":"ERROR","error":"timeout"}""", "timeout")]
     [InlineData("""{"status":"ERROR","error":42}""", "42")]
+    [InlineData("""{"status":"ERROR","error":null}""", null)]
     [InlineData("""{"status":"FOUND"}""", null)]
     public void Error_field_is_captured(string json, string? expected)
     {

@@ -113,7 +113,7 @@ public sealed class DeepLink
     /// </summary>
     public IReadOnlyDictionary<string, JsonElement>? ClickEvent { get; init; }
 
-    public static DeepLink ParseEventData(JsonElement data)
+    internal static DeepLink ParseEventData(JsonElement data)
     {
         // TryGetProperty throws on non-object (incl. default/Undefined from a missing "data").
         if (data.ValueKind != JsonValueKind.Object)
@@ -181,6 +181,11 @@ public sealed class DeepLink
         if (!data.TryGetProperty(name, out var value))
             return null;
 
-        return value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => value.ToString(),
+        };
     }
 }

@@ -13,7 +13,7 @@ public sealed partial class AppsFlyerSdk
     private readonly object _initGate = new();
     private Task? _initTask;
 
-    public AppsFlyerSdk()
+    internal AppsFlyerSdk()
         : this(new RpcBridge())
     {
     }
@@ -80,6 +80,8 @@ public sealed partial class AppsFlyerSdk
     public Task Init(string devKey, string? appId = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(devKey);
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
 
         lock (_initGate)
         {
@@ -254,4 +256,22 @@ public sealed partial class AppsFlyerSdk
             }
         }
     }
+}
+
+/// <summary>Android-only AppsFlyer APIs.</summary>
+[SupportedOSPlatform("android")]
+public sealed partial class AndroidApi
+{
+    private readonly RpcBridge _bridge;
+
+    internal AndroidApi(RpcBridge bridge) => _bridge = bridge;
+}
+
+/// <summary>iOS-only AppsFlyer APIs.</summary>
+[SupportedOSPlatform("ios")]
+public sealed partial class IosApi
+{
+    private readonly RpcBridge _bridge;
+
+    internal IosApi(RpcBridge bridge) => _bridge = bridge;
 }
