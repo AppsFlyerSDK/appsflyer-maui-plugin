@@ -18,14 +18,16 @@ native/ios/frameworks/
 ## Refresh (when bumping native SDKs)
 
 ```bash
-mkdir -p native/ios/frameworks/_zips
-cd native/ios/frameworks/_zips
+(
+  mkdir -p native/ios/frameworks/_zips
+  cd native/ios/frameworks/_zips
 
-gh release download 7.0.4 --repo AppsFlyerSDK/AppsFlyerFramework \
-  --pattern "AppsFlyerLib.xcframework.zip"
+  gh release download 7.0.4 --repo AppsFlyerSDK/AppsFlyerFramework \
+    --pattern "AppsFlyerLib.xcframework.zip" --clobber
 
-gh release download 7.0.41 --repo AppsFlyerSDK/appsflyer-apple-rpc \
-  --pattern "AppsFlyerRPC-static.xcframework.zip"
+  gh release download 7.0.41 --repo AppsFlyerSDK/appsflyer-apple-rpc \
+    --pattern "AppsFlyerRPC-static.xcframework.zip" --clobber
+)
 ```
 
 ```bash

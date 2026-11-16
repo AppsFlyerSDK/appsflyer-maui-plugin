@@ -55,14 +55,14 @@ At runtime, `RpcBridge.InvokeAsync` (in `src/AppsFlyer.Maui/Rpc/RpcBridge.cs`) l
 2. Change the same versions on the `AndroidMavenLibrary` items in the Android binding csproj. The Gradle and MSBuild pins must match.
 3. Look up the `af-android-sdk-base` version that the new `af-android-sdk` POM declares and set the `af-android-sdk-base` pin to it. Today that's `7.0.2` for SDK `7.0.4`. Without this item the build fails with XA4241, because the bridge POM still pulls an older sdk-base through its transitive SDK `7.0.1`. The repo doesn't script this lookup; check the POM on Maven Central.
 4. If the bridge's API changed, update `native/android/shim/src/main/java/com/appsflyer/maui/AppsFlyerMauiShim.java`. It calls the four-argument `AppsFlyerRpcHandler` constructor (context provider, event notifier, `AppsFlyerLib.getInstance()`, `new JsonRpcRequestParser()`) and uses `RpcErrorCodes.SDK_NOT_INITIALIZED` and `RpcErrorCodes.INTERNAL_ERROR`.
-5. Update the table in `native/android/README.md`, including the Kotlin and Play Integrity rows if those pins moved.
+5. Update the "Where the versions live" table above (and "Keep the NuGet pins aligned" below if the Kotlin, Play Integrity, or AndroidX pins moved).
 6. Run `make test`. It runs `./gradlew :shim:testDebugUnitTest` in `native/android`; the tests live in `tests/android-shim/src/test/java` (`RpcEnvelopeTest`, `AppsFlyerMauiShimTest`). `RpcEnvelopeTest` and the C# `RpcBridgeTests` both assert against `tests/contract/android-sdk-error.json`, the exact envelope the shim sends for an SDK error. If the new bridge changes that shape, both sides fail; update the fixture and `RpcBridge.TryGetSdkCode` together.
 7. Run `make build`. You don't rebuild the AAR by hand: the `AndroidGradleProject` item in the binding csproj builds `native/android` module `shim` into an AAR and binds it during the binding build.
 8. Run `make smoke-android` and confirm the `sdkVersion` line shows the new SDK version. For a manual look, `make run-android` and `adb logcat -s AFTestApp:I DOTNET:I` still work.
 
 ### Keep the NuGet pins aligned
 
-The binding pulls Kotlin and Play Integrity from Microsoft NuGets instead of Maven AARs: `Xamarin.Kotlin.StdLib 2.4.0.1`, `Xamarin.Google.Android.Play.Integrity 1.6.0.4`, and `Xamarin.AndroidX.Annotation 1.10.0.1`. `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` also pins AndroidX for the android TFM to line up with `Microsoft.Maui.Controls 10.0.110`: Fragment and Fragment.Ktx `1.9.0`, Lifecycle.LiveData, LiveData.Core, and Process `2.11.0.1`, and Collection.Jvm and Collection.Ktx `1.6.0.1`. The sample csproj repeats the Fragment and Lifecycle pins. If a new SDK drags in newer AndroidX packages and restore fails with NU1107, or R8 reports duplicate classes such as `FragmentKt`, bump these pins in both csprojs together.
+The binding pulls Kotlin and Play Integrity from Microsoft NuGets instead of Maven AARs: `Xamarin.Kotlin.StdLib 2.4.0.1`, `Xamarin.Google.Android.Play.Integrity 1.6.0.4`, and `Xamarin.AndroidX.Annotation 1.10.0.1`. `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` also pins AndroidX for the android TFM to line up with `Microsoft.Maui.Controls 10.0.110`: Fragment and Fragment.Ktx `1.9.0`, Lifecycle.LiveData, LiveData.Core, and Process `2.11.0.1`, and Collection.Jvm and Collection.Ktx `1.6.0.1`. If a new SDK drags in newer AndroidX packages and restore fails with NU1107, or R8 reports duplicate classes such as `FragmentKt`, bump these pins in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj`.
 
 Min API levels differ by layer: the shim and the binding say 21, `AppsFlyer.Maui` and the sample say 23 because `androidx.tracing` in the SDK graph declares minSdk 23.
 
@@ -90,7 +90,7 @@ Keep the iOS minimum at 15.0. `SupportedOSPlatformVersion` is 15.0 in the iOS bi
 
 `make update-schema` runs `tools/RpcCodegen/update-schema.sh`, which downloads the schema from the private repo `appsflyerrnd/appsflyer-plugins-rpc-schema` through the GitHub Contents API, so it needs `GH_TOKEN` (or `GITHUB_TOKEN`) in `.env` or your shell. It writes `schema/appsflyer-plugins-rpc-schema.json`; the next build runs the codegen, then run `make test`. You can override `SCHEMA_REF` (default `main`), `SCHEMA_REPO`, and `SCHEMA_PATH` (default `appsflyer-plugins-rpc-schema.json`, the file's path inside that repo). Set `SCHEMA_REF` to a tag or commit when you want a reproducible pull, because `main` moves.
 
-You don't need the script to regenerate. The `RunRpcCodegen` target in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` runs `tools/RpcCodegen` before every compile (it skips design-time builds), so editing the schema file and building is enough.
+You don't need the script to regenerate. The `RunRpcCodegen` target in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` checks incremental `Inputs`/`Outputs` before compile and runs `tools/RpcCodegen` when inputs change (skipping design-time builds and `SkipRpcCodegen=true`, which `AFCiNet10=true` CI builds set), so editing the schema file and building is enough.
 
 ### What the codegen does
 
@@ -127,9 +127,9 @@ public Task LogEvent(string eventName, IReadOnlyDictionary<string, object?>? eve
 
 If a parameter or result type isn't in that list, the generator throws `unsupported publicApi type` or `unsupported publicApi result`. You have three choices:
 
-- **Extend the mapping** in `Declare`, `JsonType`, or the result switch in `AppendFacade`, when the new type is generic enough to reuse.
-- **Hand-write it.** Add `["<schemaName>"] = "<Class>.<Method>"` to `HandExposed` and write the method in `AppsFlyerSdk.cs` or `PlatformApis.cs` (`AndroidApi` / `IosApi`), calling `_bridge.InvokeAsync("<schemaName>", RpcJson.Object(("<publicApi name>", value), ...), cancellationToken)`. `ValidateAndLogInAppPurchase` (custom `PurchaseDetails` model, returns `JsonElement`) is the pattern to copy.
-- **Don't expose it.** Add the name to `src/AppsFlyer.Maui/NotExposedRpcMethods.cs` and to the "Not exposed" table in `docs/MAUI_API.md`. The codegen reads this file directly.
+- **Extend the mapping** in `Declare`, `JsonType`, or the result switch in `Facade`, when the new type is generic enough to reuse.
+- **Hand-write it.** Add `["<schemaName>"] = "<Class>.<Method>"` to `HandExposed` and write the method in `AppsFlyerSdk.cs` (`AppsFlyerSdk` / `AndroidApi` / `IosApi`), calling `_bridge.InvokeAsync("<schemaName>", RpcJson.Object(("<publicApi name>", value), ...), cancellationToken)`. `ValidateAndLogInAppPurchase` (custom `PurchaseDetails` model, returns `JsonElement`) is the pattern to copy.
+- **Don't expose it.** Add the name to `src/AppsFlyer.Maui/NotExposedRpcMethods.cs` and to the "Not exposed" table in `docs/MAUI_API.md`. `RpcCodegen.csproj` compiles this file directly.
 
 Codegen errors for missing keys and unsupported types start with the schema method name and name the parameter or key at fault, for example `setAttributionWindow: param 'windowDays': unsupported publicApi type 'date'` or `setCurrencyCode: missing 'publicApi'`. A value with the wrong JSON shape (say, a string where an object belongs) fails with System.Text.Json's own `InvalidOperationException`, which doesn't name the method. The generator builds all five files in memory and writes them only after every one succeeds, so a failed run leaves `Generated/` exactly as it was.
 
@@ -146,7 +146,7 @@ Changes to `rpc.android.method`, `rpc.ios.method`, or `mappings` only flow into 
 
 The codegen rejects a malformed entry instead of skipping it. `from` must name a property of `publicApi.parameters`, so a typo such as `"from": "windowDay"` fails the build. `path` and `transform` must be strings, and every `valueMap` value must be a string. A platform with mappings must have an `rpc.<platform>` entry. To mark a platform unsupported, set `rpc.<platform>` to `null`. A platform object without a non-empty `method` is an error, and so are a method with no platform at all and a duplicate method name.
 
-Transforms are C# functions in the `Transforms` dictionary in `src/AppsFlyer.Maui/Rpc/RpcProtocol.cs` (`RpcResolver`). Three exist: `androidLogLevel`, `androidPurchaseType`, and `iosMediationNetwork`. The schema also names `androidMediationNetwork` (on `logAdRevenue`) and `iosPurchaseType` (on `validateAndLogInAppPurchase`), which have no C# function and pass values through unchanged. Unknown transform names never fail the build, so when the schema adds a transform that changes values, add the function and a test in `tests/AppsFlyer.Maui.Tests/RpcResolverTests.cs`.
+Transforms are C# functions in the `Transforms` dictionary in `src/AppsFlyer.Maui/Rpc/RpcProtocol.cs` (`RpcResolver`). Four exist: `androidLogLevel`, `androidPurchaseType`, `iosPurchaseType`, and `iosMediationNetwork`. The schema also names `androidMediationNetwork` (on `logAdRevenue`), which has no C# function and passes values through unchanged when `valueMap` doesn't match. Unknown transform names never fail the build, so when the schema adds a transform that changes values, add the function and a test in `tests/AppsFlyer.Maui.Tests/RpcResolverTests.cs`.
 
 Some aliases are pinned by tests on purpose. `RpcCodegenTests.WireAliasesMatchSchema` covers `enableDebug` on iOS, `registerDeepLinkListener`, and `unregisterDeepLinkListener`. `FacadePayloadTests` covers `init`, `updateServerUninstallToken`, and the `generateInviteLink` and `validateAndLogInAppPurchase` payloads on both platforms. `RpcResolverTests` covers the Android `enableDebug` mapping and the `setLogLevel` transform. If the schema changes one of those intentionally, update the test in the same change. If it changed unintentionally, the test failure is your warning.
 
@@ -158,7 +158,7 @@ This is where you can break customers. Renaming a property, changing its type, f
 
 - `NameOverrides` keeps a pre-codegen C# name, for example `enableDebug` stays `SetDebug`.
 - `ParamOverrides` replaces one parameter declaration, keyed `"<method>.<param>"`, for example `"setDeepLinkTimeout.timeout"` stays `long timeout` and `"stop.shouldStop"` stays `bool shouldStop = true`. The identifier in the override must equal the schema property name, because the generated call passes `RpcJson.Object(("<schema name>", <identifier>), ...)`. If the schema drops that property, the override goes silently unused, so delete it.
-- `InternalFacades` generates `internal` methods that only the `UseAppsFlyer` lifecycle hooks call: `collectDataFromLauncherActivity`, `continueUserActivity`, `handleLaunchOptions`, and `handleOpenUrl`.
+- `InternalFacades` generates `internal` methods that only `UseAppsFlyer` lifecycle hooks and `AppsFlyerSdk.Init` call: `collectDataFromLauncherActivity`, `continueUserActivity`, `handleLaunchOptions`, `handleOpenUrl`, and `setPluginInfo`.
 
 Add an override when you need to keep an existing public signature stable against a schema change. Remove it when you've decided to take the break. Diff the generated facades before and after every schema update:
 
@@ -184,7 +184,7 @@ The codegen ignores `callbackMappings` and `events`. `RpcBridge.HandleNativeEven
 - A `case` per native name in `HandleNativeEventJson` and an `Action<T>` property on `RpcBridge`.
 - An event args class next to the others in `src/AppsFlyer.Maui/Models.cs`.
 - A `ReplayEvent<T>` field, a public `event` with `add`/`remove` accessors on `AppsFlyerSdk` (copy `SessionReady`), and a line in `WireEvents()`. `ReplayEvent` keeps the last payload that fired with no subscriber and replays it once to the first subscriber, so apps that subscribe after `Init` don't miss conversion data. Add a replay case to `EventPipelineTests`.
-- A hand-written `Register*Listener` facade (in `HandExposed`) if the schema adds a register method.
+- A `Register*Listener` facade if the schema adds a register method. Codegen emits parameterless `register*Listener` facades into `AppsFlyerSdk.Rpc.g.cs` automatically; add an entry to `HandExposed` only when the signature needs custom types.
 - A case in `tests/AppsFlyer.Maui.Tests/EventPipelineTests.cs` and an entry under "C# events" in `docs/MAUI_API.md`.
 
 ### A schema version bump with no API changes
@@ -204,7 +204,7 @@ AF_SMOKE step=event ok name=SessionReady
 AF_SMOKE RESULT=PASS
 ```
 
-The event step passes on the first of `SessionReady`, `ConversionDataReceived`, or `ConversionDataFailed`. Any exception, or an empty `GetSdkVersion`, logs `AF_SMOKE RESULT=FAIL reason=<type>: <message>`. If no event arrives within 90 seconds, the app logs `RESULT=FAIL reason=timeout after 90s`. The target waits up to `SMOKE_TIMEOUT` seconds (default 180) for a `RESULT` line, prints only the `AF_SMOKE` lines, and exits non-zero unless it saw `RESULT=PASS`. The full log is in `artifacts/smoke/android.log` or `artifacts/smoke/ios.log`.
+The event step passes on the first of `SessionReady`, `ConversionDataReceived`, or `ConversionDataFailed`. Any exception, or an empty `GetSdkVersion`, logs `AF_SMOKE RESULT=FAIL reason=<type>: <message>`. If no event arrives within 90 seconds, the app logs `RESULT=FAIL reason=timeout after 90s`. The target waits up to `SMOKE_TIMEOUT` seconds (default 180) for a `RESULT` line, prints only the `AF_SMOKE` lines, and exits non-zero unless it saw `RESULT=PASS`. The full log is in `artifacts/smoke/android.log` or `artifacts/smoke/ios.log` (plus `artifacts/smoke/ios-stderr.log` for iOS stderr).
 
 Smoke mode is switched on differently per platform. iOS gets `AF_SMOKE=1` from `SIMCTL_CHILD_AF_SMOKE=1 xcrun simctl launch`. Android has no launch environment, so the target passes `--es af_smoke 1` and `Platforms/Android/MainActivity.cs` sets `TestAppRunner.SmokeMode` before `base.OnCreate`. A normal launch never logs `AF_SMOKE` lines.
 
@@ -221,7 +221,7 @@ At runtime `Init` calls `setPluginInfo` with `plugin = "xamarin"` and `pluginVer
 
 - `docs/MAUI_API.md` is the public API reference. It groups methods under "Android and iOS APIs", "Android-only APIs", and "iOS-only APIs", followed by "Events and deep linking", "Not exposed", and "Exceptions", with a table of contents at the top. Update the section and the TOC link whenever the public surface changes.
 - `README.md`: version, requirements, and quick start.
-- `native/android/README.md` and `native/ios/VERSIONS.md` whenever native pins move.
+- `docs/UPDATING.md` ("Where the versions live") and `native/ios/VERSIONS.md` whenever native pins move.
 
 ## Release checklist
 
@@ -238,11 +238,11 @@ At runtime `Init` calls `setPluginInfo` with `plugin = "xamarin"` and `pluginVer
 
 - **The pinned SDK lives in `~/.dotnet`.** The Makefile prefers it over `DOTNET_ROOT`. The `RunRpcCodegen` target runs the codegen with the same `dotnet` that runs the build (`DOTNET_HOST_PATH`), so build through `make` or with `~/.dotnet` first on `PATH`.
 - **The schema repo is private.** Without `GH_TOKEN` the script fails with "Failed to download schema".
-- **Generated files are committed and rewritten on every build.** A codegen failure, such as a method-count mismatch, breaks every build that touches `AppsFlyer.Maui`, including the sample.
+- **Generated files stay committed and regenerate incrementally.** `RunRpcCodegen` runs when schema or codegen inputs change (writing only changed files in `Generated/`) and skips execution when `AFCiNet10=true` sets `SkipRpcCodegen=true` (or during design-time builds). When codegen runs, a failure such as a method-count mismatch breaks every build that touches `AppsFlyer.Maui`, including the sample.
 - **The library is trim and AOT checked.** `IsAotCompatible` is on and warnings are errors, so reflection-based `JsonSerializer` calls (anonymous objects, `SerializeToElement(value, value.GetType())`) fail the build with IL2026/IL3050. Build parameters with `RpcJson`. It turns values into JSON without reflection, maps NaN and Infinity to 0, and sends enums and unknown objects as their invariant string. `_MauiDoNotConfigureTrimAnalyzer` in the csproj stops MAUI from turning the analyzer off. It's an internal MAUI property, so after a MAUI upgrade confirm `EnableTrimAnalyzer` is `true` and `SuppressTrimAnalysisWarnings` is `false`: `dotnet msbuild src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -getProperty:EnableTrimAnalyzer -getProperty:SuppressTrimAnalysisWarnings -p:TargetFramework=net10.0-ios26.0 -p:Configuration=Release`. A clean build alone won't tell you, because a disabled analyzer reports nothing.
-- **`NotExposedRpcMethods.cs` is the single source for intentional gaps.** The codegen pulls every double-quoted string out of that file with a regex, so don't put quoted text in its comments.
-- **The Android RPC queue must stay FIFO.** `AndroidRpcExecutor` is a `SemaphoreSlim(1,1)` that runs one call at a time on a pool thread, because the shim's `executeJson` blocks. `Init` depends on `setPluginInfo` reaching native before `init`. `AndroidRpcExecutorTests.ExecuteAsync_preserves_serial_completion_order` guards the order and `Blocking_invoke_does_not_block_the_caller` guards the threading; don't add parallelism.
+- **`NotExposedRpcMethods.cs` is the single source for intentional gaps.** `tools/RpcCodegen/RpcCodegen.csproj` compiles `src/AppsFlyer.Maui/NotExposedRpcMethods.cs` as a linked file so codegen and `RpcCodegenTests` share `NotExposedRpcMethods.All` directly.
+- **The Android RPC queue must stay FIFO.** `AndroidRpcTransport` offloads blocking shim `executeJson` calls onto the thread pool via `Task.Run`, while `AndroidRpcExecutor` (`SemaphoreSlim(1,1)`) serializes one call at a time so `setPluginInfo` reaches native before `init` during `Init`. `AndroidRpcExecutorTests` guards serial gating and completion order; don't add parallelism.
 - **Warnings are errors.** `Directory.Build.props` sets `TreatWarningsAsErrors`, so a codegen change that emits a warning fails the build.
-- **There's no PR CI yet.** The repo has no `.github` directory. Run `make test`, `make smoke-android`, and `make smoke-ios` locally before you merge.
-- **Repacking the same version.** NuGet caches packages by ID and version in `~/.nuget/packages`, so the restore check in `make pack` can pick up a stale build of `7.0.4-preview`. Delete `~/.nuget/packages/appsflyer.maui/<version>` (and the two binding folders) before you re-run it.
+- **PR CI covers `net10.0` only.** `.github/workflows/ci.yml` runs `make ci-lint`, `make ci-build`, and `make ci-test` on Ubuntu without Android or iOS workloads. Run `make build`, `make test` (which includes the Android shim JVM tests), `make smoke-android`, and `make smoke-ios` locally before you merge.
+- **Repacking the same version.** `make pack` cleans `artifacts/local-feed` and restores into an isolated `artifacts/packproof/packages` folder. If you test a repacked version in another project without `--packages`, NuGet caches by ID and version in `~/.nuget/packages`, so delete `~/.nuget/packages/appsflyer.maui/<version>` (and the two binding folders) first.
 - **Firebase coexistence is unvalidated.** Apps using Firebase or other Play Services can hit Kotlin or Integrity conflicts. Validate a Firebase sample before GA.

@@ -22,7 +22,7 @@ make run-android       # or: make run-ios
 
 - [API reference](docs/MAUI_API.md)
 - [Ship a plugin update](docs/UPDATING.md): architecture, native SDK bumps, schema changes, smoke tests, packing, and the release checklist
-- [Android native dependencies](native/android/README.md)
+- [Android native shim](native/android/README.md)
 - [iOS native versions](native/ios/VERSIONS.md)
 
 ## License
