@@ -79,26 +79,20 @@ public final class AppsFlyerMauiShim {
             if (contextProvider == null) {
                 return null;
             }
-            final ContextProvider provider = contextProvider;
-            Function0<Context> contextFn = new Function0<Context>() {
-                @Override
-                public Context invoke() {
-                    Context ctx = provider.getContext();
-                    if (ctx == null) {
-                        throw new IllegalStateException("ContextProvider returned null Context");
-                    }
-                    return ctx;
+            ContextProvider provider = contextProvider;
+            Function0<Context> contextFn = () -> {
+                Context ctx = provider.getContext();
+                if (ctx == null) {
+                    throw new IllegalStateException("ContextProvider returned null Context");
                 }
+                return ctx;
             };
-            Function1<String, Unit> notifier = new Function1<String, Unit>() {
-                @Override
-                public Unit invoke(String eventJson) {
-                    EventListener current = eventListener;
-                    if (current != null) {
-                        current.onEvent(eventJson);
-                    }
-                    return Unit.INSTANCE;
+            Function1<String, Unit> notifier = eventJson -> {
+                EventListener current = eventListener;
+                if (current != null) {
+                    current.onEvent(eventJson);
                 }
+                return Unit.INSTANCE;
             };
             // Java sees the full primary ctor (no @JvmOverloads on the bridge).
             handler = new AppsFlyerRpcHandler(
