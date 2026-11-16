@@ -1,20 +1,32 @@
-using System.Text.Json;
-using AppsFlyer.Maui.Core;
+#if IOS
+using AppTrackingTransparency;
+using Microsoft.Maui.ApplicationModel;
+#endif
 
 namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp;
 
 /// <summary>
-/// Cross-platform Phase-1 gate: initialize → getSdkVersion → start → logEvent (+ native event wait).
-/// Uses <see cref="RpcClient"/> via InternalsVisibleTo until a public facade ships.
+/// Cross-platform acceptance: UseAppsFlyer → RegisterDeepLinkListener → Init → SetDebug /
+/// RegisterConversionListener / RegisterSessionReadyListener → ATT (iOS) → Start → LogEvent.
+/// In smoke mode it also logs <c>AF_SMOKE</c> markers that <c>make smoke-android</c> / <c>make smoke-ios</c> wait for.
 /// </summary>
 internal static class TestAppRunner
 {
-    static int _running;
-    // al: shared static callbacks for RunAsync duration; race if two overlap (gated by _running)
-    static Action<string>? _onLog;
-    static Action<string>? _onConversion;
+    // Matches XamariniOSBinding Sample.NuGet AppInviteOneLinkID.
+    // https://test-temp.onelink.me/Cw47/98rek62h
+    public const string ShopInviteOneLinkId = "E2bM";
 
-    public static async Task RunAsync(Action<string>? onLog = null, Action<string>? onConversion = null)
+    static readonly TimeSpan SmokeTimeout = TimeSpan.FromSeconds(90);
+    static int _running;
+    static int _smokeResultLogged;
+
+    /// <summary>
+    /// iOS: <c>SIMCTL_CHILD_AF_SMOKE=1 xcrun simctl launch …</c>. Android has no launch env, so
+    /// <c>MainActivity</c> sets this from the <c>af_smoke</c> intent extra.
+    /// </summary>
+    public static bool SmokeMode { get; set; } = Environment.GetEnvironmentVariable("AF_SMOKE") == "1";
+
+    public static async Task RunAsync()
     {
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
         {
@@ -22,76 +34,198 @@ internal static class TestAppRunner
             return;
         }
 
-        _onLog = onLog;
-        _onConversion = onConversion;
+        if (SmokeMode)
+            _ = Task.Delay(SmokeTimeout).ContinueWith(_ => SmokeResult($"FAIL reason=timeout after {SmokeTimeout.TotalSeconds}s"), TaskScheduler.Default);
         try
         {
-            var nativeEventSeen = false;
-            var client = new RpcClient(RpcTransportFactory.Create());
+            var sdk = AppsFlyerSdk.Default;
+            var sessionReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var conversionSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstEvent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startInvoked = 0;
 
-            client.EventReceived += json =>
+            void OnConversion(object? _, ConversionDataEventArgs e)
             {
-                nativeEventSeen = true;
-                Log($"native event → C#: {json}");
-                if (IsConversionPayload(json))
-                    _onConversion?.Invoke(json);
-            };
+                var payload = string.Join(", ", e.Data.Select(kv => $"{kv.Key}={kv.Value}"));
+                Log($"conversion data → {payload}");
+                firstEvent.TrySetResult(nameof(AppsFlyerSdk.ConversionDataReceived));
+                conversionSeen.TrySetResult();
+            }
 
-            // Schema: iOS RPC method is "initialize"; Android is "init".
-            // Credentials from repo-root .env → SampleEnv.g.cs (GenerateSampleEnv.targets).
+            void OnConversionFailed(object? _, ConversionDataFailedEventArgs e)
+            {
+                Log($"conversion failed → {e.Error ?? e.Message ?? "unknown"} code={e.Code}");
+                firstEvent.TrySetResult(nameof(AppsFlyerSdk.ConversionDataFailed));
+                conversionSeen.TrySetResult();
+            }
+
+            void OnDeepLink(object? _, DeepLinkEventArgs e) =>
+                Log($"deep link → status={e.DeepLink.Status} error={e.DeepLink.Error}");
+
+            async void OnSessionReady(object? _, SessionReadyEventArgs e)
+            {
+                firstEvent.TrySetResult(nameof(AppsFlyerSdk.SessionReady));
+                sessionReady.TrySetResult();
+                if (Interlocked.CompareExchange(ref startInvoked, 1, 0) != 0)
+                    return;
+
+                try
+                {
+                    await StartAfterAttAsync(sdk).ConfigureAwait(false);
+                    Log("Start ok");
+                    started.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    Log($"Start failed → {ex.GetType().Name}: {ex.Message}");
+                    started.TrySetException(ex);
+                }
+            }
+
+            sdk.ConversionDataReceived += OnConversion;
+            sdk.ConversionDataFailed += OnConversionFailed;
+            sdk.DeepLinkReceived += OnDeepLink;
+            sdk.SessionReady += OnSessionReady;
+
+            try
+            {
+                // Deep-link before Init (RN). Conversion/session listeners after Init completes —
+                // iOS native throws if registerSessionReadyListener runs before keys are set.
+                await sdk.RegisterDeepLinkListener().ConfigureAwait(false);
+                Log("RegisterDeepLinkListener ok");
+
+                // Same DevKey as Xamarin Android/iOS samples; Apple App ID only on iOS.
 #if IOS
-            var init = await client.SendAsync(
-                "initialize",
-                Params($"{{\"devKey\":\"{SampleEnv.DevKey}\",\"appId\":\"{SampleEnv.AppleAppId}\"}}")).ConfigureAwait(false);
+                await sdk.Init(SampleEnv.DevKey, SampleEnv.AppleAppId).ConfigureAwait(true);
 #else
-            var init = await client.SendAsync(
-                "init",
-                Params($"{{\"devKey\":\"{SampleEnv.DevKey}\"}}")).ConfigureAwait(false);
+                await sdk.Init(SampleEnv.DevKey).ConfigureAwait(true);
 #endif
-            Log($"init response: success={init.Result?.Success} message={init.Result?.Message} error={init.Error?.Code}");
+                Log("Init ok");
+                Smoke("step=init ok");
 
-            await client.SendAsync("isDebug", Params("""{"isDebug":true}""")).ConfigureAwait(false);
+                await sdk.SetDebug(true).ConfigureAwait(false);
+                // Shop / RN-demo parity: invite base, currency, CUID before Start.
+                await sdk.SetAppInviteOneLink(ShopInviteOneLinkId).ConfigureAwait(false);
+                await sdk.SetCurrencyCode("USD").ConfigureAwait(false);
+                await sdk.SetCustomerUserId("maui-shop-demo-user").ConfigureAwait(false);
+#if IOS
+                await sdk.iOS.SetCurrentDeviceLanguage("EN").ConfigureAwait(false);
+#endif
+                Log("shop config ok (OneLink/currency/CUID)");
 
-            var version = await client.SendAsync("getSdkVersion").ConfigureAwait(false);
-            Log($"getSdkVersion response: success={version.Result?.Success} data={version.Result?.Data} message={version.Result?.Message}");
+                await sdk.RegisterConversionListener().ConfigureAwait(false);
+                await sdk.RegisterSessionReadyListener().ConfigureAwait(false);
+                Log("listeners ok");
 
-            await client.SendAsync("registerConversionListener", Params("""{"isEnabled":true}""")).ConfigureAwait(false);
+                var readyCompleted = await Task.WhenAny(sessionReady.Task, Task.Delay(TimeSpan.FromSeconds(15)))
+                    .ConfigureAwait(false);
+                if (readyCompleted != sessionReady.Task && Interlocked.CompareExchange(ref startInvoked, 1, 0) == 0)
+                {
+                    sdk.SessionReady -= OnSessionReady;
+                    Log("SessionReady timed out; calling Start explicitly");
+                    await StartAfterAttAsync(sdk).ConfigureAwait(false);
+                    started.TrySetResult();
+                }
+                else
+                {
+                    await started.Task.ConfigureAwait(false);
+                }
 
-            var start = await client.SendAsync("start").ConfigureAwait(false);
-            Log($"start response: success={start.Result?.Success} message={start.Result?.Message}");
+                var version = await sdk.GetSdkVersion().ConfigureAwait(false);
+                Log($"GetSdkVersion → {version}");
+                if (SmokeMode && string.IsNullOrWhiteSpace(version))
+                    throw new InvalidOperationException("GetSdkVersion returned empty");
+                Smoke($"step=sdkVersion ok value={version}");
 
-            var logEvent = await client.SendAsync(
-                "logEvent",
-                Params("""{"eventName":"af_maui_acceptance","eventValues":{"af_source":"acceptance"}}""")).ConfigureAwait(false);
-            Log($"logEvent response: success={logEvent.Result?.Success} message={logEvent.Result?.Message}");
+                var uid = await sdk.GetAppsFlyerUID().ConfigureAwait(false);
+                Log($"GetAppsFlyerUID → {uid}");
 
-            // Wait briefly for conversion / deep-link callback on emulator/sim.
-            await Task.Delay(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+                // Same demo ad-revenue ping RN fires after start.
+                await sdk.LogAdRevenue(
+                        monetizationNetwork: "AF-AdNetwork",
+                        mediationNetwork: "directMonetizationNetwork",
+                        currencyIso4217Code: "USD",
+                        revenue: 1.23,
+                        additionalParameters: new Dictionary<string, string>
+                        {
+                            ["customParam1"] = "value1",
+                            ["customParam2"] = "value2",
+                        })
+                    .ConfigureAwait(false);
+                Log("LogAdRevenue ok");
 
-            if (nativeEventSeen)
-                Log("ACCEPTANCE_OK native_event_seen=true");
-            else
-                Log("ACCEPTANCE_PARTIAL native_event_seen=false (logEvent/getSdkVersion may still be OK)");
+                await sdk.LogEvent(
+                        "af_maui_acceptance",
+                        new Dictionary<string, object?> { ["af_source"] = "acceptance" })
+                    .ConfigureAwait(false);
+                Log("LogEvent ok");
+
+                var conversionDone = await Task.WhenAny(conversionSeen.Task, Task.Delay(TimeSpan.FromSeconds(20)))
+                    .ConfigureAwait(false);
+                if (conversionDone != conversionSeen.Task)
+                    Log("conversion callback timed out");
+
+                if (SmokeMode)
+                {
+                    // No event yet: keep waiting; the SmokeTimeout watchdog reports FAIL.
+                    var eventName = await firstEvent.Task.ConfigureAwait(false);
+                    Smoke($"step=event ok name={eventName}");
+                    SmokeResult("PASS");
+                }
+
+                Log("ACCEPTANCE_OK");
+            }
+            finally
+            {
+                sdk.ConversionDataReceived -= OnConversion;
+                sdk.ConversionDataFailed -= OnConversionFailed;
+                sdk.DeepLinkReceived -= OnDeepLink;
+                sdk.SessionReady -= OnSessionReady;
+            }
         }
         catch (Exception ex)
         {
             Log($"ACCEPTANCE_FAIL {ex.GetType().Name}: {ex.Message}");
+            SmokeResult($"FAIL reason={ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
-            _onLog = null;
-            _onConversion = null;
             Interlocked.Exchange(ref _running, 0);
         }
     }
 
-    static bool IsConversionPayload(string json) =>
-        json.Contains("onConversionDataSuccess", StringComparison.OrdinalIgnoreCase)
-        || json.Contains("conversionData", StringComparison.OrdinalIgnoreCase)
-        || json.Contains("af_status", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// iOS SDK 7: request ATT inside the SessionReady path, then Start. Android starts immediately.
+    /// </summary>
+    static async Task StartAfterAttAsync(AppsFlyerSdk sdk)
+    {
+#if IOS
+        await MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            var status = ATTrackingManager.TrackingAuthorizationStatus;
+            if (!SmokeMode && status == ATTrackingManagerAuthorizationStatus.NotDetermined)
+            {
+                status = await ATTrackingManager.RequestTrackingAuthorizationAsync().ConfigureAwait(true);
+            }
 
-    static JsonElement Params(string json) =>
-        JsonSerializer.Deserialize(json, RpcJsonContext.Default.JsonElement);
+            Log($"ATT → {status}");
+        }).ConfigureAwait(false);
+#endif
+        await sdk.Start().WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+    }
+
+    static void Smoke(string message)
+    {
+        if (SmokeMode)
+            Log($"AF_SMOKE {message}");
+    }
+
+    static void SmokeResult(string result)
+    {
+        if (SmokeMode && Interlocked.Exchange(ref _smokeResultLogged, 1) == 0)
+            Log($"AF_SMOKE RESULT={result}");
+    }
 
     static void Log(string message)
     {
@@ -100,6 +234,5 @@ internal static class TestAppRunner
 #if ANDROID
         Android.Util.Log.Info("AFTestApp", line);
 #endif
-        _onLog?.Invoke(line);
     }
 }

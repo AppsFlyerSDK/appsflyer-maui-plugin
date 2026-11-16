@@ -2,17 +2,28 @@
 
   <PropertyGroup>
     <!-- Align iOS TFM with Bindings.iOS (net10.0-ios26.0 / Xcode 26 platform pack). -->
-    <TargetFrameworks>net10.0;net10.0-android;net10.0-ios26.0</TargetFrameworks>
-    <RootNamespace>AppsFlyer.Maui</RootNamespace>
-    <AssemblyName>AppsFlyer.Maui</AssemblyName>
-    <PackageId>AppsFlyer.Maui</PackageId>
+    <!-- AFCiNet10: ubuntu CI has no android/ios workloads; keep the shared TFM only. -->
+    <TargetFrameworks Condition="'$(AFCiNet10)' == 'true'">net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(AFCiNet10)' != 'true'">net10.0;net10.0-android;net10.0-ios26.0</TargetFrameworks>
+    <IsPackable Condition="'$(AFCiNet10)' == 'true'">false</IsPackable>
+    <SkipRpcCodegen Condition="'$(AFCiNet10)' == 'true'">true</SkipRpcCodegen>
     <Description>AppsFlyer SDK for .NET MAUI (Android and iOS) via the SDK 7 RPC bridge.</Description>
-    <IsPackable>true</IsPackable>
-    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <!-- Resolves Microsoft.Maui.* on platform TFMs for UseAppsFlyer / lifecycle. -->
+    <UseMaui Condition="'$(AFCiNet10)' != 'true'">true</UseMaui>
+    <UseMaui Condition="'$(AFCiNet10)' == 'true'">false</UseMaui>
+    <SingleProject>true</SingleProject>
+    <EnableDefaultMauiItems>false</EnableDefaultMauiItems>
+    <SkipValidateMauiImplicitPackageReferences>true</SkipValidateMauiImplicitPackageReferences>
+    <!-- Trim/AOT analyzers on: RPC params go through RpcJson (no reflection) so trimmed iOS Release stays safe. -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Maui.Controls.Common.targets otherwise forces EnableTrimAnalyzer=false + SuppressTrimAnalysisWarnings (hides IL2026). -->
+    <_MauiDoNotConfigureTrimAnalyzer>true</_MauiDoNotConfigureTrimAnalyzer>
     <!-- androidx.tracing (AF Android SDK graph) declares minSdk 23. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
     <!-- iOS 15.0+: AppsFlyerRPC uses Swift concurrency; min 13 weak-links libswift_Concurrency and SIGSEGVs (spike). -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <!-- net10.0 hosts the shared facade for unit tests; platform APIs are gated at call sites. -->
+    <NoWarn Condition="'$(TargetFramework)' == 'net10.0'">$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
@@ -33,9 +44,71 @@
     <None Include="Platforms\iOS\**\*" />
   </ItemGroup>
 
-  <!-- Phase-1 sample exercises RpcClient before a public facade exists. -->
   <ItemGroup>
-    <InternalsVisibleTo Include="AppsFlyer.Maui.Samples.AppsFlyerTestApp" />
+    <Compile Remove="NotExposedRpcMethods.cs" />
+    <None Include="NotExposedRpcMethods.cs" />
+    <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
+  </ItemGroup>
+
+  <!-- Align AndroidX with MAUI 10.0.110 + Bindings.Android / Play Integrity (same pins as sample). -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <PackageReference Include="Xamarin.AndroidX.Fragment" Version="1.9.0" />
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Collection.Jvm" Version="1.6.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
+  </ItemGroup>
+
+  <!-- Regenerate RpcMap once before outer dispatch (or single-TFM compile); skip design-time and CI. -->
+  <PropertyGroup>
+    <_RpcCodegenStamp>$(MSBuildThisFileDirectory)obj/rpccodegen.stamp</_RpcCodegenStamp>
+  </PropertyGroup>
+
+  <Target Name="RunRpcCodegen"
+          BeforeTargets="DispatchToInnerBuilds;BeforeCompile"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipRpcCodegen)' != 'true'">
+    <PropertyGroup>
+      <_RpcCodegenProps Condition="'$(Platform)' != '' and '$(Platform)' != 'AnyCPU'">Platform=AnyCPU</_RpcCodegenProps>
+    </PropertyGroup>
+    <Delete Files="$(_RpcCodegenStamp)"
+            Condition="!Exists('$(MSBuildThisFileDirectory)Generated/RpcMap.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/ExposedRpcMethods.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/AppsFlyerSdk.Rpc.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/AndroidApi.Rpc.g.cs')
+                    or !Exists('$(MSBuildThisFileDirectory)Generated/IosApi.Rpc.g.cs')" />
+    <MSBuild Projects="$(MSBuildThisFileFullPath)"
+             Targets="_RunRpcCodegenCore"
+             Properties="_RpcCodegenSingleton=true;$(_RpcCodegenProps)"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier" />
+  </Target>
+
+  <Target Name="_RunRpcCodegenCore"
+          Inputs="$(MSBuildThisFileDirectory)../../schema/appsflyer-plugins-rpc-schema.json;$(MSBuildThisFileDirectory)NotExposedRpcMethods.cs;$(MSBuildThisFileDirectory)../../tools/RpcCodegen/Program.cs;$(MSBuildThisFileDirectory)../../tools/RpcCodegen/RpcCodegen.csproj"
+          Outputs="$(_RpcCodegenStamp)">
+    <PropertyGroup>
+      <_RpcCodegenProject>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../tools/RpcCodegen/RpcCodegen.csproj'))</_RpcCodegenProject>
+      <_DotNetExe>$(DOTNET_HOST_PATH)</_DotNetExe>
+      <_DotNetExe Condition="'$(_DotNetExe)' == ''">dotnet</_DotNetExe>
+    </PropertyGroup>
+    <MSBuild Projects="$(_RpcCodegenProject)"
+             Targets="Restore"
+             Properties="MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
+             RemoveProperties="_RpcCodegenSingleton;TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier" />
+    <MSBuild Projects="$(_RpcCodegenProject)"
+             Targets="Build"
+             RemoveProperties="_RpcCodegenSingleton;TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier">
+      <Output TaskParameter="TargetOutputs" PropertyName="_RpcCodegenDll" />
+    </MSBuild>
+    <Exec Command="&quot;$(_DotNetExe)&quot; exec &quot;$(_RpcCodegenDll)&quot;"
+          StandardOutputImportance="low" />
+    <MakeDir Directories="$(MSBuildThisFileDirectory)obj" />
+    <Touch Files="$(_RpcCodegenStamp)" AlwaysCreate="true" />
+  </Target>
 
 </Project>

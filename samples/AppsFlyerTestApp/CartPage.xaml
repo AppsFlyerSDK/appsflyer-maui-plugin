@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shop="clr-namespace:AppsFlyer.Maui.Samples.AppsFlyerTestApp.Shop"
+             x:Class="AppsFlyer.Maui.Samples.AppsFlyerTestApp.CartPage"
+             Title="Cart"
+             BackgroundColor="#FFFFFF">
+
+    <Grid>
+        <Grid x:Name="FilledState" RowDefinitions="*,Auto" IsVisible="False">
+            <CollectionView x:Name="CartList" Grid.Row="0">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="shop:CartGroup">
+                        <SwipeView>
+                            <SwipeView.RightItems>
+                                <SwipeItems>
+                                    <SwipeItem Text="Delete"
+                                               BackgroundColor="#FF0000"
+                                               Invoked="OnDeleteInvoked" />
+                                </SwipeItems>
+                            </SwipeView.RightItems>
+                            <Grid Padding="16,14"
+                                  ColumnDefinitions="56,Auto,*,Auto"
+                                  ColumnSpacing="12">
+                                <Border StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 10"
+                                        BackgroundColor="#F2F2F2"
+                                        WidthRequest="56"
+                                        HeightRequest="56">
+                                    <Image Source="{Binding Product.Image}"
+                                           Aspect="AspectFill" />
+                                </Border>
+                                <Border Grid.Column="1"
+                                        BackgroundColor="#52C41A"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 13"
+                                        MinimumWidthRequest="26"
+                                        HeightRequest="26"
+                                        Padding="6,0"
+                                        VerticalOptions="Center"
+                                        IsVisible="{Binding ShowQuantity}">
+                                    <Label Text="{Binding Quantity, StringFormat='×{0}'}"
+                                           TextColor="#FFFFFF"
+                                           FontSize="13"
+                                           FontAttributes="Bold"
+                                           HorizontalOptions="Center"
+                                           VerticalOptions="Center" />
+                                </Border>
+                                <VerticalStackLayout Grid.Column="2" VerticalOptions="Center" Spacing="2">
+                                    <Label Text="{Binding Product.Name}"
+                                           FontSize="16"
+                                           FontAttributes="Bold"
+                                           TextColor="#1A1A1A" />
+                                    <Label Text="{Binding UnitLabel}"
+                                           FontSize="13"
+                                           TextColor="#888888"
+                                           IsVisible="{Binding ShowQuantity}" />
+                                </VerticalStackLayout>
+                                <Label Grid.Column="3"
+                                       Text="{Binding PriceLabel}"
+                                       FontSize="16"
+                                       FontAttributes="Bold"
+                                       TextColor="#008000"
+                                       VerticalOptions="Center" />
+                            </Grid>
+                        </SwipeView>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <Border Grid.Row="1"
+                    Stroke="#EEEEEE"
+                    StrokeThickness="1"
+                    BackgroundColor="#FFFFFF"
+                    Padding="16,16,16,28">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Text="Total"
+                               FontSize="16"
+                               TextColor="#666666"
+                               VerticalOptions="Center" />
+                        <Label x:Name="TotalLabel"
+                               Grid.Column="1"
+                               FontSize="22"
+                               FontAttributes="Bold"
+                               TextColor="#008000"
+                               VerticalOptions="Center" />
+                    </Grid>
+                    <Button x:Name="CheckoutButton"
+                            Clicked="OnCheckoutClicked"
+                            BackgroundColor="#2089DC"
+                            TextColor="#FFFFFF"
+                            FontSize="17"
+                            FontAttributes="Bold"
+                            CornerRadius="14"
+                            HeightRequest="52" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <VerticalStackLayout x:Name="EmptyState"
+                             IsVisible="False"
+                             Padding="32"
+                             Spacing="8"
+                             VerticalOptions="Center"
+                             HorizontalOptions="Center">
+            <Label Text="🛒"
+                   FontSize="64"
+                   HorizontalTextAlignment="Center"
+                   Margin="0,0,0,8" />
+            <Label Text="Your cart is empty"
+                   FontSize="22"
+                   FontAttributes="Bold"
+                   TextColor="#1A1A1A"
+                   HorizontalTextAlignment="Center" />
+            <Label Text="Browse the shop and add a few items to get started."
+                   FontSize="15"
+                   TextColor="#666666"
+                   HorizontalTextAlignment="Center" />
+            <Button Text="Browse products"
+                    Clicked="OnBrowseClicked"
+                    BackgroundColor="#52C41A"
+                    TextColor="#FFFFFF"
+                    FontAttributes="Bold"
+                    CornerRadius="14"
+                    HeightRequest="48"
+                    Margin="0,16,0,0"
+                    Padding="28,0"
+                    HorizontalOptions="Center" />
+        </VerticalStackLayout>
+
+        <Grid x:Name="PurchaseOverlay"
+              IsVisible="False"
+              BackgroundColor="#73000000"
+              Padding="24">
+            <Border BackgroundColor="#FFFFFF"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 20"
+                    Padding="24"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Fill">
+                <VerticalStackLayout Spacing="0" HorizontalOptions="Fill">
+                    <Label Text="🎉"
+                           FontSize="52"
+                           HorizontalTextAlignment="Center" />
+                    <Label Text="Purchase complete!"
+                           FontSize="22"
+                           FontAttributes="Bold"
+                           TextColor="#1A1A1A"
+                           HorizontalTextAlignment="Center"
+                           Margin="0,8,0,0" />
+                    <Label x:Name="PurchaseSubLabel"
+                           FontSize="14"
+                           TextColor="#666666"
+                           HorizontalTextAlignment="Center"
+                           Margin="0,4,0,16" />
+                    <VerticalStackLayout x:Name="PurchaseLines" Spacing="0" />
+                    <Grid Margin="0,14,0,0" ColumnDefinitions="*,Auto">
+                        <Label Text="Total paid"
+                               FontSize="16"
+                               FontAttributes="Bold"
+                               TextColor="#1A1A1A" />
+                        <Label x:Name="PurchaseTotalLabel"
+                               Grid.Column="1"
+                               FontSize="20"
+                               FontAttributes="Bold"
+                               TextColor="#008000" />
+                    </Grid>
+                    <Button Text="Share &amp; invite friends"
+                            Clicked="OnShareClicked"
+                            BackgroundColor="#FFFFFF"
+                            TextColor="#2089DC"
+                            BorderColor="#2089DC"
+                            BorderWidth="1.5"
+                            FontAttributes="Bold"
+                            CornerRadius="14"
+                            HeightRequest="48"
+                            Margin="0,20,0,0" />
+                    <Button Text="Done"
+                            Clicked="OnDoneClicked"
+                            BackgroundColor="#52C41A"
+                            TextColor="#FFFFFF"
+                            FontAttributes="Bold"
+                            CornerRadius="14"
+                            HeightRequest="48"
+                            Margin="0,12,0,0" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+    </Grid>
+</ContentPage>

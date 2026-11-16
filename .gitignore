@@ -38,6 +38,8 @@ local.properties
 *.aab
 *.ap_
 *.dex
+# Gradle module outputs (shim unit tests / AAR intermediates)
+native/android/**/build/
 
 ## Xcode / iOS
 xcuserdata/
@@ -54,3 +56,4 @@ docs/known-issues.md
 docs/r2-ios-linkage.md
 docs/pack-proof.md
 docs/nuget-prefix-reservation.md
+.reviews/

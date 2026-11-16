@@ -1,5 +1,6 @@
 using Android.App;
 using Android.Content.PM;
+using Android.OS;
 
 namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp;
 
@@ -15,4 +16,11 @@ namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp;
         | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        // Must run before base.OnCreate: that creates the shop MainPage, whose OnAppearing starts TestAppRunner.
+        if (Intent?.GetStringExtra("af_smoke") == "1")
+            TestAppRunner.SmokeMode = true;
+        base.OnCreate(savedInstanceState);
+    }
 }

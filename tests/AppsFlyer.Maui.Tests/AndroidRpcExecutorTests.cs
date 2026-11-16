@@ -1,0 +1,157 @@
+using System.Text.Json;
+using AppsFlyer.Maui.Internal;
+using Xunit;
+
+namespace AppsFlyer.Maui.Tests;
+
+public sealed class AndroidRpcExecutorTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    [Fact]
+    public async Task ExecuteAsync_preserves_serial_completion_order()
+    {
+        var executor = new AndroidRpcExecutor();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var lockObj = new object();
+
+        async Task<string> Invoke(string json, CancellationToken ct)
+        {
+            using var doc = JsonDocument.Parse(json);
+            var method = doc.RootElement.GetProperty("method").GetString()!;
+            if (method == "slow")
+            {
+                slowStarted.TrySetResult();
+                await gate.Task.WaitAsync(ct);
+            }
+
+            lock (lockObj)
+                order.Add(method);
+            return """{"id":"x","result":{"success":true}}""";
+        }
+
+        var slow = executor.ExecuteAsync("""{"id":"1","method":"slow","params":{}}""", Invoke, CancellationToken.None);
+        var fast = executor.ExecuteAsync("""{"id":"2","method":"fast","params":{}}""", Invoke, CancellationToken.None);
+
+        await slowStarted.Task.WaitAsync(Timeout);
+        gate.SetResult();
+
+        await Task.WhenAll(slow, fast);
+        Assert.Equal(["slow", "fast"], order);
+    }
+
+    [Fact]
+    public async Task Blocking_invoke_does_not_block_the_caller()
+    {
+        var executor = new AndroidRpcExecutor();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var secondInvoked = false;
+
+        var first = executor.ExecuteAsync(
+            "1",
+            (_, _) => Task.Run(() =>
+            {
+                entered.TrySetResult();
+                Assert.True(release.Wait(Timeout));
+                return "done";
+            }),
+            CancellationToken.None);
+        var second = executor.ExecuteAsync(
+            "2",
+            (_, _) => { secondInvoked = true; return Task.FromResult("next"); },
+            CancellationToken.None);
+
+        Assert.False(first.IsCompleted);
+        await entered.Task.WaitAsync(Timeout);
+        Assert.False(first.IsCompleted);
+        Assert.False(secondInvoked);
+
+        release.Set();
+
+        Assert.Equal("done", await first.WaitAsync(Timeout));
+        Assert.Equal("next", await second.WaitAsync(Timeout));
+        Assert.True(secondInvoked);
+    }
+
+    [Fact]
+    public async Task Item_cancelled_while_queued_completes_cancelled_at_once_and_queue_continues()
+    {
+        var executor = new AndroidRpcExecutor();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cts = new CancellationTokenSource();
+        var secondInvoked = false;
+
+        var first = executor.ExecuteAsync("1", async (_, _) => { await gate.Task; return "first"; }, CancellationToken.None);
+        var second = executor.ExecuteAsync(
+            "2",
+            (_, _) => { secondInvoked = true; return Task.FromResult("second"); },
+            cts.Token);
+        var third = executor.ExecuteAsync("3", (_, _) => Task.FromResult("third"), CancellationToken.None);
+
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(Timeout));
+        Assert.True(second.IsCanceled);
+        Assert.False(first.IsCompleted);
+
+        gate.SetResult();
+
+        Assert.Equal("first", await first.WaitAsync(Timeout));
+        Assert.False(secondInvoked);
+        Assert.Equal("third", await third.WaitAsync(Timeout));
+    }
+
+    [Fact]
+    public async Task Failing_item_faults_its_task_and_queue_continues()
+    {
+        var executor = new AndroidRpcExecutor();
+        var boom = new InvalidOperationException("boom");
+
+        var failing = executor.ExecuteAsync("1", (_, _) => throw boom, CancellationToken.None);
+        var next = executor.ExecuteAsync("2", (_, _) => Task.FromResult("ok"), CancellationToken.None);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => failing.WaitAsync(Timeout));
+        Assert.Same(boom, thrown);
+        Assert.Equal("ok", await next.WaitAsync(Timeout));
+    }
+
+    [Fact]
+    public async Task Already_cancelled_token_returns_cancelled_task_without_invoking()
+    {
+        var executor = new AndroidRpcExecutor();
+        var invoked = false;
+
+        var task = executor.ExecuteAsync(
+            "1",
+            (_, _) => { invoked = true; return Task.FromResult("x"); },
+            new CancellationToken(canceled: true));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Timeout));
+        Assert.True(task.IsCanceled);
+        Assert.False(invoked);
+    }
+
+    [Fact]
+    public async Task Invoke_cancelled_for_its_own_token_cancels_task_and_queue_continues()
+    {
+        var executor = new AndroidRpcExecutor();
+        using var cts = new CancellationTokenSource();
+
+        var cancelled = executor.ExecuteAsync(
+            "1",
+            (_, ct) =>
+            {
+                cts.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult("unreachable");
+            },
+            cts.Token);
+        var next = executor.ExecuteAsync("2", (_, _) => Task.FromResult("ok"), CancellationToken.None);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(Timeout));
+        Assert.True(cancelled.IsCanceled);
+        Assert.Equal("ok", await next.WaitAsync(Timeout));
+    }
+}
