@@ -114,7 +114,7 @@ public static class MauiProgram
         var builder = MauiApp.CreateBuilder();
         builder
             .UseMauiApp<App>()
-            .UseAppsFlyer(); // lifecycle + DI; main-thread event dispatch by default
+            .UseAppsFlyer(); // lifecycle + DI; events stay on native callback thread
         return builder.Build();
     }
 }
@@ -164,7 +164,9 @@ await sdk.RegisterSessionReadyListener();
 
 ### UseAppsFlyer
 
-`MauiAppBuilder.UseAppsFlyer()` registers `AppsFlyerSdk.Default` in DI, wires the MAUI main-thread event dispatcher by default, configures `Default` early (so lifecycle hooks work before first resolve), and attaches platform lifecycle RPCs. It takes no parameters and does **not** call `Init` or `Start`. To subscribe to events early, use `AppsFlyerSdk.Default` right after `UseAppsFlyer()`.
+`MauiAppBuilder.UseAppsFlyer()` registers `AppsFlyerSdk.Default` in DI and attaches platform lifecycle RPCs. No parameters; does not call `Init` or `Start`. Events fire on the native callback thread — marshal with `MainThread.BeginInvokeOnMainThread` for UI. Subscribe via `AppsFlyerSdk.Default` after `UseAppsFlyer()`.
+
+On Android, `OnCreate` collects only when `savedInstanceState` is null and the activity is the launcher; `OnNewIntent` always calls `CollectDataFromLauncherActivity` after setting the intent.
 
 *Example:* see [Initialization flow](#initialization-flow).
 
@@ -174,7 +176,7 @@ await sdk.RegisterSessionReadyListener();
 
 `Task Init(string devKey, string? appId = null, CancellationToken cancellationToken = default)`
 
-Idempotent. Retries after failure. Sends `setPluginInfo` then native `init`. Does **not** register conversion / deep-link / session-ready listeners — call those explicitly (see [Initialization flow](#initialization-flow)).
+Idempotent: first successful or in-flight call wins; same `devKey`/`appId` returns that task; different keys throw `InvalidOperationException`. Retries after failure. Sends `setPluginInfo` then native `init` under one Android RPC gate. Does not register listeners — call those explicitly ([Initialization flow](#initialization-flow)).
 
 | parameter | type | description |
 | --------- | ---- | ----------- |
@@ -954,7 +956,7 @@ await AppsFlyerSdk.Default.Android.SendPushNotificationData(
 
 ### CollectDataFromLauncherActivity
 
-**Internal.** `UseAppsFlyer` wires this on Android for launcher cold-start `OnCreate` (`savedInstanceState is null`, whether started from the launcher icon or a deep link) and `OnNewIntent`. Do not call from app code.
+**Internal.** `UseAppsFlyer` wires this on Android for launcher cold-start `OnCreate` when `savedInstanceState is null` (whether started from the launcher icon or a deep link) and for `OnNewIntent`. Process restore (`savedInstanceState != null`) skips the `OnCreate` call. Do not call from app code.
 
 ---
 
@@ -1051,7 +1053,7 @@ Wired automatically by `UseAppsFlyer`; do not call from app code:
 
 ### C# events
 
-Subscribe on `AppsFlyerSdk` for payloads. Call the public `Register*Listener` methods to wire native RPC listeners ([Initialization flow](#initialization-flow)); unregistration RPCs are [not exposed](#not-exposed). Unsubscribe with `-=` in C# when you no longer need the handler. If an event fires while it has no subscriber, the plugin keeps the last payload and delivers it once to the first handler you add, so a late subscriber still gets the conversion data.
+Subscribe on `AppsFlyerSdk` for payloads. Wire native listeners with `Register*Listener` ([Initialization flow](#initialization-flow)); unregister RPCs are [not exposed](#not-exposed). Use `-=` to unsubscribe. If an event fires with no handlers, only the last missed payload is replayed to the first `+=`; earlier ones are dropped.
 
 | event | args | description |
 | ----- | ---- | ----------- |
@@ -1079,7 +1081,7 @@ AppsFlyerSdk.Default.DeepLinkReceived += (_, e) =>
 AppsFlyerSdk.Default.SessionReady += async (_, _) => await AppsFlyerSdk.Default.Start();
 ```
 
-When `UseAppsFlyer` is used, C# event handlers run on the MAUI main thread by default.
+Handlers run on the native callback thread. Marshal to the main thread for UI updates.
 
 ### DeepLink model
 
