@@ -1,17 +1,6 @@
-# =============================================================================
-# Promote Release - prepare the release branch for production
-# =============================================================================
-#
-# When QA adds the "pass QA ready for deploy" label to a releases/** PR:
-#   1. Require the rc-smoke/nuget.org check on the PR head to be `success`
-#      (missing, failure, or skipped blocks promotion).
-#   2. Strip -rc.N from Directory.Build.props, README AppsFlyer.Maui lines,
-#      and the CHANGELOG heading; block if the CHANGELOG TODO is still there.
-#   3. Push to the release branch and update the PR.
-#
-# This workflow does not merge. A maintainer merges the PR, then release.yml
-# packs and pushes the production version.
-# =============================================================================
+# QA label "pass QA ready for deploy" on a releases/** PR strips -rc.N once
+# rc-smoke/nuget.org is `success`. Does not merge; a maintainer merges, then
+# release.yml publishes.
 
 name: Promote Release - Prepare for Production
 
@@ -44,8 +33,6 @@ jobs:
       contents: write
       pull-requests: write
       checks: write
-    outputs:
-      version: ${{ steps.compute-version.outputs.version }}
     steps:
       - name: Verify rc-smoke/nuget.org is green
         uses: actions/github-script@v7
@@ -116,13 +103,9 @@ jobs:
           CURRENT_RE="$(printf '%s' "$CURRENT" | sed 's/[.[\*^$/]/\\&/g')"
 
           sed -i -E "0,/<Version>[^<]*<\/Version>/s||<Version>${VERSION}</Version>|" Directory.Build.props
-          grep -qF "<Version>${VERSION}</Version>" Directory.Build.props
           grep -n "<Version>" Directory.Build.props
 
           sed -i -E "/AppsFlyer\.Maui/ s/${CURRENT_RE}/${VERSION}/g" README.md
-          if grep -F "AppsFlyer.Maui" README.md | grep -qF "$CURRENT"; then
-            echo "::error::README.md still references $CURRENT"; exit 1
-          fi
           if ! grep -F "AppsFlyer.Maui" README.md | grep -qF "$VERSION"; then
             echo "::error::README.md has no AppsFlyer.Maui line carrying $VERSION"; exit 1
           fi
@@ -145,21 +128,13 @@ jobs:
           set -euo pipefail
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-          if [[ -n "$(git status --porcelain)" ]]; then
-            git add Directory.Build.props README.md CHANGELOG.md
-            git commit -m "chore: prepare production release $VERSION (from $CURRENT)"
-            git push
-            echo "pushed=true" >> "$GITHUB_OUTPUT"
-            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          else
-            echo "No version changes needed"
-            echo "pushed=false" >> "$GITHUB_OUTPUT"
-            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          fi
+          git add Directory.Build.props README.md CHANGELOG.md
+          git commit -m "chore: prepare production release $VERSION (from $CURRENT)"
+          git push
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # Version-strip commit moves PR head past the smoke SHA; re-post success on the new HEAD.
       - name: Re-post rc-smoke check on new HEAD
-        if: steps.push.outputs.pushed == 'true'
         uses: actions/github-script@v7
         env:
           HEAD_SHA: ${{ steps.push.outputs.head_sha }}

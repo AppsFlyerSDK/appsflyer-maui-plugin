@@ -3,7 +3,7 @@
     "plan_id": "maui-rc-smoke",
     "plugin": "maui",
     "version": "1.0.0",
-    "description": "Post-publish smoke plan for the AppsFlyer .NET MAUI plugin. Exercises SMOKE-001/002/003 against samples/AppsFlyer.Maui.Smoke, which consumes AppsFlyer.Maui through a PackageReference at the RC version (placeholder 7.0.4-rc.1; rc-smoke.yml templates it, or export AF_RC_VERSION so build_cmd passes -p:AppsFlyerMauiVersion). This plan never depends on plugin source.",
+    "description": "Post-publish smoke plan for the AppsFlyer .NET MAUI plugin. Exercises SMOKE-001/002/003 against samples/AppsFlyer.Maui.Smoke, which consumes AppsFlyer.Maui through a PackageReference at the RC version (placeholder 7.0.4-rc.1; rc-smoke.yml passes -p:AppsFlyerMauiVersion, or export AF_RC_VERSION so build_cmd passes -p:AppsFlyerMauiVersion). This plan never depends on plugin source.",
     "platforms": [
       "android",
       "ios"

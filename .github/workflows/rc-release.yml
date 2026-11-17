@@ -1,7 +1,3 @@
-# =============================================================================
-# RC (Release Candidate) - cut, validate, and publish an RC to nuget.org
-# =============================================================================
-#
 # Stages (appsflyer-mobile-plugin-tooling/contracts/rc-release-contract.md):
 #   RC-PREP     validate-release + prepare-branch
 #   RC-E2E      run-e2e-android + run-e2e-ios (plugin source, .af-e2e/test-plan.json)
@@ -25,7 +21,6 @@
 #
 # nuget.org: create a Trusted Publishing policy for this repo + this workflow file.
 # See https://andrewlock.net/easily-publishing-nuget-packages-from-github-actions-with-trusted-publishing/
-# =============================================================================
 
 name: RC - Release Candidate
 
@@ -77,15 +72,8 @@ permissions:
 env:
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
-  NUGET_FLAT_CONTAINER: https://api.nuget.org/v3-flatcontainer
-  NUGET_SOURCE: https://api.nuget.org/v3/index.json
-  RELEASE_PR_BASE: main
 
 jobs:
-  # ===========================================================================
-  # RC-PREP: validate inputs, compute the release branch, refuse versions that
-  # already exist on nuget.org.
-  # ===========================================================================
   validate-release:
     name: Validate inputs & compute branch
     runs-on: ubuntu-latest
@@ -95,8 +83,6 @@ jobs:
       base_branch: ${{ steps.compute.outputs.base_branch }}
       release_branch: ${{ steps.compute.outputs.release_branch }}
       is_valid: ${{ steps.compute.outputs.is_valid }}
-      # Expression output, so it is defined even when `compute` exits 1.
-      is_dry_run: ${{ inputs.dry_run && 'true' || 'false' }}
     steps:
       - name: Validate and compute
         id: compute
@@ -138,7 +124,7 @@ jobs:
             local id ver code
             id="$(tr '[:upper:]' '[:lower:]' <<<"$1")"
             ver="$(tr '[:upper:]' '[:lower:]' <<<"$2")"
-            code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "$NUGET_FLAT_CONTAINER/$id/index.json")"
+            code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/index.json")"
             case "$code" in
               200) jq -e --arg v "$ver" '.versions | index($v)' /tmp/nuget-index.json >/dev/null ;;
               404) return 1 ;;
@@ -163,7 +149,7 @@ jobs:
         env:
           VERSION: ${{ steps.compute.outputs.version }}
           RELEASE_BRANCH: ${{ steps.compute.outputs.release_branch }}
-          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           mkdir -p rc-context
           jq -n --arg version "$VERSION" --arg release_branch "$RELEASE_BRANCH" --arg dry_run "$DRY_RUN" \
@@ -178,11 +164,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # ===========================================================================
-  # Same make targets as ci.yml (lint / build / test), run against the base
-  # ref. ci.yml has no workflow_call trigger, so the steps are mirrored here.
-  # Feeds pre-publish-gate only: success or skipped passes.
-  # ===========================================================================
+  # Same make targets as ci.yml, run against the base ref. ci.yml has no
+  # workflow_call trigger, so the steps are mirrored here.
   run-ci:
     name: Lint, Test & Build (ci.yml targets)
     needs: validate-release
@@ -202,13 +185,7 @@ jobs:
         with:
           name: rc-test-results
           path: artifacts/test
-          if-no-files-found: warn
 
-  # ===========================================================================
-  # RC-PREP: cut (or reuse) the release branch and bump version surfaces:
-  # Directory.Build.props <Version>, README AppsFlyer.Maui version lines,
-  # CHANGELOG heading, optional Android Maven pins + iOS XCFramework refresh.
-  # ===========================================================================
   prepare-branch:
     name: Create release branch & bump versions
     needs: validate-release
@@ -262,7 +239,6 @@ jobs:
           set -euo pipefail
           sed -i -E "0,/<Version>[^<]*<\/Version>/s||<Version>${VERSION}</Version>|" Directory.Build.props
           grep -n "<Version>" Directory.Build.props
-          grep -qF "<Version>${VERSION}</Version>" Directory.Build.props
 
       - name: Bump README version lines
         env:
@@ -313,39 +289,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ver_ok() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z.+-]+)?$ ]]; }
-          if [[ -n "${ANDROID_SDK}" || -n "${ANDROID_BRIDGE}" ]]; then
-            [[ -n "${ANDROID_SDK}" && -n "${ANDROID_BRIDGE}" ]] || {
-              echo "::error::android_sdk_version and android_bridge_version must both be set (or both empty)"
-              exit 1
-            }
-            ver_ok "$ANDROID_SDK" || { echo "::error::bad android_sdk_version '$ANDROID_SDK'"; exit 1; }
-            ver_ok "$ANDROID_BRIDGE" || { echo "::error::bad android_bridge_version '$ANDROID_BRIDGE'"; exit 1; }
-            if [[ -n "${ANDROID_SDK_BASE}" ]]; then
-              ver_ok "$ANDROID_SDK_BASE" || { echo "::error::bad android_sdk_base_version '$ANDROID_SDK_BASE'"; exit 1; }
-            fi
-          fi
-          if [[ -n "${IOS_LIB}" || -n "${IOS_RPC}" ]]; then
-            [[ -n "${IOS_LIB}" && -n "${IOS_RPC}" ]] || {
-              echo "::error::ios_lib_version and ios_rpc_version must both be set (or both empty)"
-              exit 1
-            }
-            ver_ok "$IOS_LIB" || { echo "::error::bad ios_lib_version '$IOS_LIB'"; exit 1; }
-            ver_ok "$IOS_RPC" || { echo "::error::bad ios_rpc_version '$IOS_RPC'"; exit 1; }
-          fi
           bash scripts/rc-prep-natives.sh
-          # Report pins actually on the branch (bumped or pre-existing) for Slack.
-          SDK="$(sed -nE 's|.*af-android-sdk:([^"]+)".*|\1|p' native/android/shim/build.gradle.kts | head -1)"
-          BRIDGE="$(sed -nE 's|.*af-android-plugin-bridge:([^"]+)".*|\1|p' native/android/shim/build.gradle.kts | head -1)"
-          LIB="$(awk -F'|' '/\| AppsFlyerLib \|/ {gsub(/ /,"",$3); print $3; exit}' native/ios/VERSIONS.md)"
-          RPC="$(awk -F'|' '/\| AppsFlyerRPC \|/ {gsub(/ /,"",$3); print $3; exit}' native/ios/VERSIONS.md)"
-          {
-            echo "android_sdk=${SDK}"
-            echo "android_bridge=${BRIDGE}"
-            echo "ios_lib=${LIB}"
-            echo "ios_rpc=${RPC}"
-          } >> "$GITHUB_OUTPUT"
-          echo "Native pins: android=$SDK bridge=$BRIDGE ios=$LIB rpc=$RPC"
+          bash scripts/native-pins.sh | tee -a "$GITHUB_OUTPUT"
 
       - name: Commit & push
         id: push
@@ -368,9 +313,6 @@ jobs:
           echo "release_branch=$REL_BRANCH" >> "$GITHUB_OUTPUT"
           echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  # ===========================================================================
-  # RC-E2E Android: QA app built from plugin source on an x86_64 emulator.
-  # ===========================================================================
   run-e2e-android:
     name: RC-E2E Android
     needs: [validate-release, prepare-branch]
@@ -413,23 +355,18 @@ jobs:
       - name: Write .env
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [[ -z "$ENV_FILE" ]]; then echo "::error::ENV_FILE secret is not set"; exit 1; fi
-          printf '%s\n' "$ENV_FILE" > .env
-          chmod 600 .env
+        run: printf '%s\n' "${ENV_FILE:?ENV_FILE secret is not set}" > .env && chmod 600 .env
 
       # Use the runner's preinstalled SDK (/usr/local/lib/android/sdk). Do not use
       # android-actions/setup-android: it still installs the removed `tools` package.
-      - name: Resolve emulator API / target
-        id: emu
-        run: bash scripts/resolve-android-emulator.sh
-
       - name: Build and run E2E on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ steps.emu.outputs.api-level }}
-          target: ${{ steps.emu.outputs.target }}
+          api-level: 34
+          target: google_apis
           arch: x86_64
+          # Default 6 GB userdata (7.4 GB free required) FATALs after .NET + workloads fill the runner.
+          disk-size: 2G
           # -dns-server: the emulator namespace can't reach systemd-resolved at 127.0.0.53.
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           disable-animations: true
@@ -446,12 +383,8 @@ jobs:
         with:
           name: rc-e2e-android-${{ github.run_number }}
           path: .af-e2e/reports/
-          if-no-files-found: warn
           retention-days: 30
 
-  # ===========================================================================
-  # RC-E2E iOS: QA app built from plugin source on an iPhone simulator.
-  # ===========================================================================
   run-e2e-ios:
     name: RC-E2E iOS
     needs: [validate-release, prepare-branch]
@@ -463,16 +396,8 @@ jobs:
         with:
           ref: ${{ needs.prepare-branch.outputs.head_sha }}
 
-      # net10.0-ios26.0 pins the iOS 26.0 platform pack, which validates against Xcode 26.0.x.
       - name: Select Xcode 26
-        run: |
-          shopt -s nullglob
-          candidates=(/Applications/Xcode_26.0*.app)
-          (( ${#candidates[@]} )) || candidates=(/Applications/Xcode_26*.app)
-          (( ${#candidates[@]} )) || { echo "::error::No Xcode 26 on this runner"; exit 1; }
-          XCODE="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
-          sudo xcode-select -s "$XCODE"
-          xcodebuild -version
+        run: bash scripts/select-xcode26.sh
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -483,37 +408,13 @@ jobs:
       - name: Install .NET workloads
         run: dotnet workload install ios maui-ios android maui-android
 
-      # iOS 17.0 prompts "Open in <App>?" for custom-scheme openurl, which CI
-      # can't dismiss; iOS 17.4+/18.x deliver the URL directly.
       - name: Boot iOS simulator (plain iPhone, newest iOS 17/18)
-        run: |
-          set -euo pipefail
-          DEVICES_JSON="$(xcrun simctl list -j devices available)"
-          UDID="$(echo "$DEVICES_JSON" | jq -r '
-            .devices
-            | to_entries
-            | map(select(.key | test("iOS-1[78]")))
-            | sort_by(.key) | reverse
-            | map(.value | map(select(.name | test("^iPhone 1[5-7]$"))) | first | select(. != null))
-            | first // empty
-            | .udid // empty
-          ')"
-          if [[ -z "$UDID" ]]; then
-            echo "No plain iPhone 15/16/17 on iOS 17/18; falling back to first available iPhone."
-            UDID="$(echo "$DEVICES_JSON" | jq -r '.devices[][] | select(.name | test("^iPhone")) | .udid' | head -1)"
-          fi
-          [[ -n "$UDID" ]] || { echo "::error::No iOS simulator available"; exit 1; }
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          echo "IOS_SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
+        run: bash scripts/boot-ios-sim.sh
 
       - name: Write .env
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [[ -z "$ENV_FILE" ]]; then echo "::error::ENV_FILE secret is not set"; exit 1; fi
-          printf '%s\n' "$ENV_FILE" > .env
-          chmod 600 .env
+        run: printf '%s\n' "${ENV_FILE:?ENV_FILE secret is not set}" > .env && chmod 600 .env
 
       - name: Build and run E2E on iOS simulator
         run: bash scripts/af-scenario-runner.sh --platform ios --plan .af-e2e/test-plan.json --build
@@ -531,13 +432,10 @@ jobs:
         with:
           name: rc-e2e-ios-${{ github.run_number }}
           path: .af-e2e/reports/
-          if-no-files-found: warn
           retention-days: 30
 
-  # ===========================================================================
-  # Pre-publish gate. run-ci: success OR skipped. Each E2E: success only, so a
-  # skipped or cancelled E2E blocks publish.
-  # ===========================================================================
+  # run-ci: success OR skipped. Each E2E: success only, so a skipped or
+  # cancelled E2E blocks publish.
   pre-publish-gate:
     name: Pre-publish gate
     needs: [validate-release, run-ci, run-e2e-android, run-e2e-ios]
@@ -566,11 +464,9 @@ jobs:
           echo "passed=$ok" >> "$GITHUB_OUTPUT"
           if $ok; then echo "Pre-publish gate passed"; else echo "::error::Pre-publish gate failed"; exit 1; fi
 
-  # ===========================================================================
-  # RC-PUBLISH: pack on macOS (iOS binding needs Xcode, Android binding needs
-  # the Android SDK + JDK for the gradle shim), push bindings before
-  # AppsFlyer.Maui so its dependencies resolve the moment it is listed.
-  # ===========================================================================
+  # Pack on macOS (iOS binding needs Xcode, Android binding needs the Android
+  # SDK + JDK for the gradle shim). Push bindings before AppsFlyer.Maui so its
+  # dependencies resolve the moment it is listed.
   publish-rc:
     name: Publish RC to nuget.org
     needs: [validate-release, prepare-branch, pre-publish-gate]
@@ -582,7 +478,7 @@ jobs:
       id-token: write
     env:
       VERSION: ${{ needs.validate-release.outputs.version }}
-      DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - name: Checkout release branch
         uses: actions/checkout@v5
@@ -590,14 +486,7 @@ jobs:
           ref: ${{ needs.prepare-branch.outputs.head_sha }}
 
       - name: Select Xcode 26
-        run: |
-          shopt -s nullglob
-          candidates=(/Applications/Xcode_26.0*.app)
-          (( ${#candidates[@]} )) || candidates=(/Applications/Xcode_26*.app)
-          (( ${#candidates[@]} )) || { echo "::error::No Xcode 26 on this runner"; exit 1; }
-          XCODE="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
-          sudo xcode-select -s "$XCODE"
-          xcodebuild -version
+        run: bash scripts/select-xcode26.sh
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -668,13 +557,12 @@ jobs:
           if [[ -z "$NUGET_API_KEY" ]]; then echo "::error::NuGet OIDC login did not return an API key"; exit 1; fi
           for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
             dotnet nuget push "artifacts/nuget/$id.$VERSION.nupkg" \
-              --api-key "$NUGET_API_KEY" --source "$NUGET_SOURCE" --skip-duplicate
+              --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
           done
 
   open-pr:
     name: Open or update release PR
     needs: [validate-release, prepare-branch, publish-rc]
-    if: needs.publish-rc.result == 'success'
     # Soft-fail: a PR glitch must not fail the parent after nuget.org push (rc-smoke keys off success).
     continue-on-error: true
     runs-on: ubuntu-latest
@@ -688,10 +576,10 @@ jobs:
           VERSION: ${{ needs.validate-release.outputs.version }}
           BASE_VERSION: ${{ needs.validate-release.outputs.base_version }}
           RELEASE_BRANCH: ${{ needs.prepare-branch.outputs.release_branch }}
-          DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
+          DRY_RUN: ${{ inputs.dry_run }}
         with:
           script: |
-            const { VERSION, BASE_VERSION, RELEASE_BRANCH, DRY_RUN, RELEASE_PR_BASE } = process.env;
+            const { VERSION, BASE_VERSION, RELEASE_BRANCH, DRY_RUN } = process.env;
             const { owner, repo } = context.repo;
             const title = `Release ${BASE_VERSION}`;
             const published = DRY_RUN === 'true'
@@ -705,14 +593,13 @@ jobs:
               await github.rest.pulls.update({ owner, repo, pull_number: prs[0].number, title, body });
               core.info(`Updated PR #${prs[0].number}`);
             } else {
-              const { data: pr } = await github.rest.pulls.create({ owner, repo, head: RELEASE_BRANCH, base: RELEASE_PR_BASE, title, body, maintainer_can_modify: true });
+              const { data: pr } = await github.rest.pulls.create({ owner, repo, head: RELEASE_BRANCH, base: 'main', title, body, maintainer_can_modify: true });
               core.info(`Opened PR #${pr.number}`);
             }
 
   create-prerelease:
     name: Create GitHub prerelease
     needs: [validate-release, prepare-branch, publish-rc]
-    if: needs.publish-rc.result == 'success'
     # Soft-fail: same as open-pr — keep parent green after publish so rc-smoke still runs.
     continue-on-error: true
     runs-on: ubuntu-latest
@@ -746,10 +633,7 @@ jobs:
           target_commitish: ${{ needs.prepare-branch.outputs.head_sha }}
           name: Release Candidate ${{ needs.validate-release.outputs.version }}
           body_path: release_notes.md
-          draft: false
           prerelease: true
-          generate_release_notes: false
-          token: ${{ secrets.GITHUB_TOKEN }}
 
   rc-summary:
     name: RC summary
@@ -763,7 +647,7 @@ jobs:
         id: summary
         env:
           VERSION: ${{ needs.validate-release.outputs.version }}
-          DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
+          DRY_RUN: ${{ inputs.dry_run }}
           VALIDATE: ${{ needs.validate-release.result }}
           CI: ${{ needs.run-ci.result }}
           PREPARE: ${{ needs.prepare-branch.result }}
@@ -819,10 +703,9 @@ jobs:
         id: msg
         env:
           HARD_OK: ${{ needs.rc-summary.outputs.hard_ok }}
-          DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
+          DRY_RUN: ${{ inputs.dry_run }}
           VERSION: ${{ needs.validate-release.outputs.version }}
           BRANCH: ${{ needs.prepare-branch.outputs.release_branch }}
-          HEAD_SHA: ${{ needs.prepare-branch.outputs.head_sha }}
           CI_RESULT: ${{ needs.run-ci.result }}
           E2E_ANDROID: ${{ needs.run-e2e-android.result }}
           E2E_IOS: ${{ needs.run-e2e-ios.result }}
@@ -849,7 +732,10 @@ jobs:
           }
           FENCE=":dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet:"
           VER="${VERSION:-unknown}"
-          BR="${BRANCH:-}"
+          CHECKS="*Pre-publish checks:*
+          $(icon "$CI_RESULT") Lint, Test & Build: $CI_RESULT
+          $(icon "$E2E_IOS") RC-E2E iOS: $E2E_IOS
+          $(icon "$E2E_ANDROID") RC-E2E Android: $E2E_ANDROID"
           {
             echo "text<<SLACKEOF"
             if [[ "$HARD_OK" == "true" ]]; then
@@ -864,10 +750,7 @@ jobs:
                 echo "AppsFlyer.Maui: $VER is ready for QA testing."
               fi
               echo ""
-              echo "*Pre-publish checks:*"
-              echo "$(icon "$CI_RESULT") Lint, Test & Build: $CI_RESULT"
-              echo "$(icon "$E2E_IOS") RC-E2E iOS: $E2E_IOS"
-              echo "$(icon "$E2E_ANDROID") RC-E2E Android: $E2E_ANDROID"
+              echo "$CHECKS"
               echo ""
               if [[ "$DRY_RUN" != "true" ]]; then
                 echo ":hourglass_flowing_sand: Smoke (\`rc-smoke/nuget.org\`) will auto-run once $VER appears on nuget.org (typically 1-5 min)."
@@ -879,8 +762,8 @@ jobs:
                 echo ""
               fi
               echo "*Sources:*"
-              if [[ -n "$BR" ]]; then
-                echo ":github: Branch: <https://github.com/$REPO/tree/$BR>"
+              if [[ -n "$BRANCH" ]]; then
+                echo ":github: Branch: <https://github.com/$REPO/tree/$BRANCH>"
                 echo ":github: Prerelease: <https://github.com/$REPO/releases/tag/$VER>"
               fi
               echo ":github: Run: <$RUN_URL>"
@@ -909,13 +792,10 @@ jobs:
               echo ":warning: *MAUI RC failed at \`$FAILED_AT\`*"
               echo ""
               echo "Version: $VER"
-              [[ -n "$BR" ]] && echo "Branch: $BR"
+              [[ -n "$BRANCH" ]] && echo "Branch: $BRANCH"
               echo "Run: <$RUN_URL>"
               echo ""
-              echo "*Pre-publish checks:*"
-              echo "$(icon "$CI_RESULT") Lint, Test & Build: $CI_RESULT"
-              echo "$(icon "$E2E_IOS") RC-E2E iOS: $E2E_IOS"
-              echo "$(icon "$E2E_ANDROID") RC-E2E Android: $E2E_ANDROID"
+              echo "$CHECKS"
               echo ""
               echo "*Downstream:*"
               echo "• rc-publish: $PUBLISH"

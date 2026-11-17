@@ -1,12 +1,5 @@
-# =============================================================================
-# Production Release - pack and push to nuget.org
-# =============================================================================
-#
 # Triggers when a promoted releases/** PR merges into main (rc-promote.yml has
 # already stripped -rc.N), or by manual dispatch for a republish / dry run.
-#
-# Jobs: validate-release -> publish-to-nuget (macOS pack, bindings first)
-#       -> create-github-release -> release-summary
 #
 # Secrets:
 #   NUGET_USER     nuget.org username for Trusted Publishing (OIDC → short-lived key)
@@ -14,7 +7,6 @@
 #
 # nuget.org: create a Trusted Publishing policy for this repo + this workflow file.
 # See https://andrewlock.net/easily-publishing-nuget-packages-from-github-actions-with-trusted-publishing/
-# =============================================================================
 
 name: Production Release - Publish to nuget.org
 
@@ -45,9 +37,6 @@ permissions:
 env:
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
-  NUGET_FLAT_CONTAINER: https://api.nuget.org/v3-flatcontainer
-  NUGET_SOURCE: https://api.nuget.org/v3/index.json
-
 jobs:
   validate-release:
     name: Validate release
@@ -61,12 +50,19 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       ref: ${{ steps.version.outputs.ref }}
       is_dry_run: ${{ inputs.dry_run && 'true' || 'false' }}
+      android_sdk: ${{ steps.pins.outputs.android_sdk }}
+      android_bridge: ${{ steps.pins.outputs.android_bridge }}
+      ios_lib: ${{ steps.pins.outputs.ios_lib }}
+      ios_rpc: ${{ steps.pins.outputs.ios_rpc }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
-          fetch-depth: 0
+
+      - name: Read native pins
+        id: pins
+        run: bash scripts/native-pins.sh | tee -a "$GITHUB_OUTPUT"
 
       - name: Resolve version
         id: version
@@ -96,13 +92,11 @@ jobs:
           set -euo pipefail
           fail_or_warn() { if [[ "$DRY_RUN" == "true" ]]; then echo "::warning::$1 (continuing: dry run)"; else echo "::error::$1"; exit 1; fi; }
 
-          git fetch --tags --quiet
-          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null \
-            || [[ -n "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]; then
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]; then
             fail_or_warn "Tag $VERSION already exists"
           fi
 
-          code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "$NUGET_FLAT_CONTAINER/appsflyer.maui/index.json")"
+          code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/appsflyer.maui/index.json")"
           case "$code" in
             200) if jq -e --arg v "$VERSION" '.versions | index($v)' /tmp/nuget-index.json >/dev/null; then
                    fail_or_warn "AppsFlyer.Maui $VERSION is already on nuget.org"
@@ -129,16 +123,8 @@ jobs:
         with:
           ref: ${{ needs.validate-release.outputs.ref }}
 
-      # net10.0-ios26.0 pins the iOS 26.0 platform pack, which validates against Xcode 26.0.x.
       - name: Select Xcode 26
-        run: |
-          shopt -s nullglob
-          candidates=(/Applications/Xcode_26.0*.app)
-          (( ${#candidates[@]} )) || candidates=(/Applications/Xcode_26*.app)
-          (( ${#candidates[@]} )) || { echo "::error::No Xcode 26 on this runner"; exit 1; }
-          XCODE="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
-          sudo xcode-select -s "$XCODE"
-          xcodebuild -version
+        run: bash scripts/select-xcode26.sh
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -196,7 +182,7 @@ jobs:
           if [[ -z "$NUGET_API_KEY" ]]; then echo "::error::NuGet OIDC login did not return an API key"; exit 1; fi
           for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
             dotnet nuget push "artifacts/nuget/$id.$VERSION.nupkg" \
-              --api-key "$NUGET_API_KEY" --source "$NUGET_SOURCE" --skip-duplicate
+              --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
           done
 
   create-github-release:
@@ -251,21 +237,12 @@ jobs:
           target_commitish: ${{ needs.validate-release.outputs.ref }}
           name: v${{ needs.validate-release.outputs.version }}
           body_path: release_notes.md
-          draft: false
-          prerelease: false
           make_latest: 'true'
-          generate_release_notes: false
-          token: ${{ secrets.GITHUB_TOKEN }}
 
   release-summary:
     name: Release summary
     needs: [validate-release, publish-to-nuget, create-github-release]
-    if: >-
-      always() && (
-        github.event_name == 'workflow_dispatch' ||
-        (github.event.pull_request.merged == true &&
-         startsWith(github.event.pull_request.head.ref, 'releases/'))
-      )
+    if: always() && needs.validate-release.result != 'skipped'
     runs-on: ubuntu-latest
     outputs:
       ok: ${{ steps.summary.outputs.ok }}
@@ -310,12 +287,7 @@ jobs:
   notify-team:
     name: Notify Slack
     needs: [validate-release, publish-to-nuget, create-github-release, release-summary]
-    if: >-
-      always() && (
-        github.event_name == 'workflow_dispatch' ||
-        (github.event.pull_request.merged == true &&
-         startsWith(github.event.pull_request.head.ref, 'releases/'))
-      )
+    if: always() && needs.validate-release.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       - name: Build Slack message
@@ -329,17 +301,12 @@ jobs:
           RELEASE: ${{ needs.create-github-release.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPO: ${{ github.repository }}
+          ANDROID_SDK: ${{ needs.validate-release.outputs.android_sdk }}
+          ANDROID_BRIDGE: ${{ needs.validate-release.outputs.android_bridge }}
+          IOS_LIB: ${{ needs.validate-release.outputs.ios_lib }}
+          IOS_RPC: ${{ needs.validate-release.outputs.ios_rpc }}
         run: |
           set -euo pipefail
-          icon() {
-            case "$1" in
-              success) echo ":white_check_mark:" ;;
-              failure) echo ":x:" ;;
-              skipped) echo ":fast_forward:" ;;
-              cancelled) echo ":no_entry_sign:" ;;
-              *) echo ":grey_question:" ;;
-            esac
-          }
           FENCE=":dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet:"
           VER="${VERSION:-unknown}"
           {
@@ -374,9 +341,9 @@ jobs:
               echo "No assigned fix version found"
               echo ""
               echo "*Native SDKs:*"
-              echo ":android: AppsFlyer SDK 7.0.4"
-              echo ":gear: af-android-plugin-bridge 7.0.13"
-              echo ":apple_company: AppsFlyerLib 7.0.4 / AppsFlyerRPC 7.0.41"
+              echo ":android: AppsFlyer SDK ${ANDROID_SDK:-unknown}"
+              echo ":gear: af-android-plugin-bridge ${ANDROID_BRIDGE:-unknown}"
+              echo ":apple_company: AppsFlyerLib ${IOS_LIB:-unknown} / AppsFlyerRPC ${IOS_RPC:-unknown}"
               echo ""
               echo "$FENCE"
             else

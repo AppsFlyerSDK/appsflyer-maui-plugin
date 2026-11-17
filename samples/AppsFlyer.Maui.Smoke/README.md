@@ -12,13 +12,12 @@ Post-publish RC smoke app for DELIVERY-135494. It behaves like the QA app contra
 
 <!--
   The AppsFlyer.Maui version is a PLACEHOLDER (7.0.4-rc.1) in AppsFlyer.Maui.Smoke.csproj
-  (<AppsFlyerMauiVersion>). CI (rc-smoke.yml) templates it to the published RC, either by rewriting
-  that literal or by passing -p:AppsFlyerMauiVersion=<X.Y.Z-rcN>. Restore fails with NU1101 until
-  that RC is on the feed.
+  (<AppsFlyerMauiVersion>). CI (rc-smoke.yml) passes -p:AppsFlyerMauiVersion=<X.Y.Z-rcN> on restore
+  and build. Restore fails with NU1101 until that RC is on the feed.
 -->
 ## Package version
 
-`AppsFlyer.Maui` is a `PackageReference` at the placeholder `7.0.4-rc.1`. CI templates the version before building. Override it without editing the file:
+`AppsFlyer.Maui` is a `PackageReference` at the placeholder `7.0.4-rc.1`. CI passes the RC version with `-p:AppsFlyerMauiVersion`. Override it without editing the file:
 
 ```bash
 dotnet build samples/AppsFlyer.Maui.Smoke/AppsFlyer.Maui.Smoke.csproj -f net10.0-android \

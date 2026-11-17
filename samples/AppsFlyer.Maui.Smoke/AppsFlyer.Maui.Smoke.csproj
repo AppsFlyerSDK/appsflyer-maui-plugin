@@ -4,8 +4,8 @@
     scheme afqa-maui://, [AF_QA] markers, auto-run), but it consumes AppsFlyer.Maui as a PackageReference
     so the post-publish RC artifact is what gets exercised. Nothing here links to src/ or other samples.
 
-    The version below is a PLACEHOLDER. rc-smoke.yml templates it to the published RC, either by
-    rewriting the literal in <AppsFlyerMauiVersion> or by passing -p:AppsFlyerMauiVersion=<X.Y.Z-rcN>.
+    The version below is a PLACEHOLDER. rc-smoke.yml passes -p:AppsFlyerMauiVersion=<X.Y.Z-rcN> on
+    restore and build.
     Until that RC exists on the feed, restore fails with NU1101 (expected).
   -->
   <PropertyGroup>

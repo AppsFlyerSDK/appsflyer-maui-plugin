@@ -1,22 +1,15 @@
-# =============================================================================
-# RC Smoke - post-publish validation against the nuget.org RC artifact
-# =============================================================================
-#
 # Stage: RC-SMOKE in appsflyer-mobile-plugin-tooling/contracts/rc-release-contract.md.
 #
-# Fires after rc-release.yml ("RC - Release Candidate") completes. Pins
-# samples/AppsFlyer.Maui.Smoke to AppsFlyer.Maui <X.Y.Z-rc.N> from nuget.org,
+# Fires after rc-release.yml ("RC - Release Candidate") completes. Builds
+# samples/AppsFlyer.Maui.Smoke against AppsFlyer.Maui <X.Y.Z-rc.N> from nuget.org,
 # runs SMOKE-001/002/003 (.af-smoke/rc-test-plan.json) on both platforms with
-# one retry, uploads reports, and posts a check run named rc-smoke/nuget.org
-# on the release branch head SHA. rc-promote.yml requires that check to be
-# `success`; `skipped` (dry run, not indexed in time) does not count.
-#
-# Manual dispatch reruns smoke for an RC that is already on nuget.org.
+# one retry, and posts a check run named rc-smoke/nuget.org on the release
+# branch head SHA. rc-promote.yml requires that check to be `success`;
+# `skipped` (dry run, not indexed in time) does not count.
 #
 # Secrets:
 #   ENV_FILE       contents of .env (AF_DEV_KEY, AF_APPLE_APP_ID); never echoed
 #   CI_SLACK_HOOK  incoming webhook (same name as RN); smoke-failure notify only
-# =============================================================================
 
 name: RC Smoke - nuget.org artifact
 
@@ -45,17 +38,14 @@ permissions:
 env:
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
-  NUGET_FLAT_CONTAINER: https://api.nuget.org/v3-flatcontainer
-  SMOKE_DIR: samples/AppsFlyer.Maui.Smoke
+  SMOKE_CSPROJ: samples/AppsFlyer.Maui.Smoke/AppsFlyer.Maui.Smoke.csproj
   SMOKE_PLAN: .af-smoke/rc-test-plan.json
   CHECK_NAME: rc-smoke/nuget.org
 
 jobs:
-  # ===========================================================================
-  # Resolve RC version + branch. workflow_run only exposes the ref rc-release
-  # was dispatched from (e.g. development), never the releases/** branch it
-  # cut, so the parent's rc-context artifact is the source of truth.
-  # ===========================================================================
+  # workflow_run only exposes the ref rc-release was dispatched from (e.g.
+  # development), never the releases/** branch it cut, so the parent's
+  # rc-context artifact is the source of truth.
   resolve:
     name: Resolve RC context
     runs-on: ubuntu-latest
@@ -153,7 +143,7 @@ jobs:
           while (( ELAPSED < MAX_WAIT_SECONDS )); do
             missing=""
             for id in appsflyer.maui.bindings.android appsflyer.maui.bindings.ios appsflyer.maui; do
-              if ! curl -fsSL "$NUGET_FLAT_CONTAINER/$id/index.json" 2>/dev/null \
+              if ! curl -fsSL "https://api.nuget.org/v3-flatcontainer/$id/index.json" 2>/dev/null \
                 | jq -e --arg v "$VER_LC" '.versions | index($v)' >/dev/null; then
                 missing="$missing $id"
               fi
@@ -169,9 +159,6 @@ jobs:
           echo "RC $VERSION was not indexed within ${MAX_WAIT_SECONDS}s; posting a skipped check."
           emit false not_on_nuget "$HEAD_SHA"
 
-  # ===========================================================================
-  # Android smoke against the published RC.
-  # ===========================================================================
   smoke-android:
     name: rc-smoke Android
     needs: resolve
@@ -212,38 +199,17 @@ jobs:
       - name: Install .NET workloads
         run: dotnet workload install android maui-android
 
-      - name: Pin smoke app to the RC
-        id: pin
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          csprojs=("$SMOKE_DIR"/*.csproj)
-          CSPROJ="${csprojs[0]:-}"
-          [[ -n "$CSPROJ" ]] || { echo "::error::No csproj under $SMOKE_DIR"; exit 1; }
-          if ! grep -qE '<PackageReference[^>]*Include="AppsFlyer\.Maui"' "$CSPROJ"; then
-            echo "::error::$CSPROJ has no AppsFlyer.Maui PackageReference to pin"; exit 1
-          fi
-          sed -i -E 's|(<PackageReference[^>]*Include="AppsFlyer\.Maui"[^>]*Version=")[^"]*(")|\1'"$RC_VERSION"'\2|' "$CSPROJ"
-          grep -nE 'Include="AppsFlyer\.Maui"' "$CSPROJ"
-          grep -qF "Version=\"$RC_VERSION\"" "$CSPROJ"
-          echo "csproj=$CSPROJ" >> "$GITHUB_OUTPUT"
-
       - name: Write .env
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [[ -z "$ENV_FILE" ]]; then echo "::error::ENV_FILE secret is not set"; exit 1; fi
-          printf '%s\n' "$ENV_FILE" > .env
-          chmod 600 .env
+        run: printf '%s\n' "${ENV_FILE:?ENV_FILE secret is not set}" > .env && chmod 600 .env
 
       # TargetFrameworks override keeps Linux restore from evaluating the iOS TFM.
       - name: Restore RC from nuget.org (retry for CDN lag)
-        env:
-          CSPROJ: ${{ steps.pin.outputs.csproj }}
         run: |
           set -euo pipefail
           for i in 1 2 3 4 5; do
-            if dotnet restore "$CSPROJ" -p:TargetFrameworks="$TFM"; then exit 0; fi
+            if dotnet restore "$SMOKE_CSPROJ" -p:TargetFrameworks="$TFM" -p:AppsFlyerMauiVersion="$RC_VERSION"; then exit 0; fi
             echo "restore attempt $i/5 failed; clearing http cache"
             dotnet nuget locals http-cache --clear || true
             sleep 30
@@ -251,21 +217,17 @@ jobs:
           echo "::error::dotnet restore failed after 5 attempts"; exit 1
 
       - name: Build smoke app
-        env:
-          CSPROJ: ${{ steps.pin.outputs.csproj }}
-        run: dotnet build "$CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM"
+        run: dotnet build "$SMOKE_CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM" -p:AppsFlyerMauiVersion="$RC_VERSION"
 
       # Runner preinstalled SDK only — setup-android still tries to install removed `tools`.
-      - name: Resolve emulator API / target
-        id: emu
-        run: bash scripts/resolve-android-emulator.sh
-
       - name: Run smoke on emulator (one retry)
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ steps.emu.outputs.api-level }}
-          target: ${{ steps.emu.outputs.target }}
+          api-level: 34
+          target: google_apis
           arch: x86_64
+          # Default 6 GB userdata (7.4 GB free required) FATALs after .NET + workloads fill the runner.
+          disk-size: 2G
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           disable-animations: true
           # Each line runs as its own `sh -c`; keep shell constructs on one line.
@@ -279,12 +241,8 @@ jobs:
         with:
           name: rc-smoke-android-${{ github.run_number }}
           path: .af-smoke/reports/
-          if-no-files-found: warn
           retention-days: 30
 
-  # ===========================================================================
-  # iOS smoke against the published RC.
-  # ===========================================================================
   smoke-ios:
     name: rc-smoke iOS
     needs: resolve
@@ -301,14 +259,7 @@ jobs:
           ref: ${{ needs.resolve.outputs.head_sha }}
 
       - name: Select Xcode 26
-        run: |
-          shopt -s nullglob
-          candidates=(/Applications/Xcode_26.0*.app)
-          (( ${#candidates[@]} )) || candidates=(/Applications/Xcode_26*.app)
-          (( ${#candidates[@]} )) || { echo "::error::No Xcode 26 on this runner"; exit 1; }
-          XCODE="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
-          sudo xcode-select -s "$XCODE"
-          xcodebuild -version
+        run: bash scripts/select-xcode26.sh
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -320,59 +271,18 @@ jobs:
         run: dotnet workload install ios maui-ios android maui-android
 
       - name: Boot iOS simulator (plain iPhone, newest iOS 17/18)
-        run: |
-          set -euo pipefail
-          DEVICES_JSON="$(xcrun simctl list -j devices available)"
-          UDID="$(echo "$DEVICES_JSON" | jq -r '
-            .devices
-            | to_entries
-            | map(select(.key | test("iOS-1[78]")))
-            | sort_by(.key) | reverse
-            | map(.value | map(select(.name | test("^iPhone 1[5-7]$"))) | first | select(. != null))
-            | first // empty
-            | .udid // empty
-          ')"
-          if [[ -z "$UDID" ]]; then
-            echo "No plain iPhone 15/16/17 on iOS 17/18; falling back to first available iPhone."
-            UDID="$(echo "$DEVICES_JSON" | jq -r '.devices[][] | select(.name | test("^iPhone")) | .udid' | head -1)"
-          fi
-          [[ -n "$UDID" ]] || { echo "::error::No iOS simulator available"; exit 1; }
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          echo "IOS_SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
-
-      - name: Pin smoke app to the RC
-        id: pin
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          csprojs=("$SMOKE_DIR"/*.csproj)
-          CSPROJ="${csprojs[0]:-}"
-          [[ -n "$CSPROJ" ]] || { echo "::error::No csproj under $SMOKE_DIR"; exit 1; }
-          if ! grep -qE '<PackageReference[^>]*Include="AppsFlyer\.Maui"' "$CSPROJ"; then
-            echo "::error::$CSPROJ has no AppsFlyer.Maui PackageReference to pin"; exit 1
-          fi
-          sed -i.bak -E 's|(<PackageReference[^>]*Include="AppsFlyer\.Maui"[^>]*Version=")[^"]*(")|\1'"$RC_VERSION"'\2|' "$CSPROJ"
-          rm -f "$CSPROJ.bak"
-          grep -nE 'Include="AppsFlyer\.Maui"' "$CSPROJ"
-          grep -qF "Version=\"$RC_VERSION\"" "$CSPROJ"
-          echo "csproj=$CSPROJ" >> "$GITHUB_OUTPUT"
+        run: bash scripts/boot-ios-sim.sh
 
       - name: Write .env
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [[ -z "$ENV_FILE" ]]; then echo "::error::ENV_FILE secret is not set"; exit 1; fi
-          printf '%s\n' "$ENV_FILE" > .env
-          chmod 600 .env
+        run: printf '%s\n' "${ENV_FILE:?ENV_FILE secret is not set}" > .env && chmod 600 .env
 
       - name: Restore RC from nuget.org (retry for CDN lag)
-        env:
-          CSPROJ: ${{ steps.pin.outputs.csproj }}
         run: |
           set -euo pipefail
           for i in 1 2 3 4 5; do
-            if dotnet restore "$CSPROJ" -p:TargetFrameworks="$TFM"; then exit 0; fi
+            if dotnet restore "$SMOKE_CSPROJ" -p:TargetFrameworks="$TFM" -p:AppsFlyerMauiVersion="$RC_VERSION"; then exit 0; fi
             echo "restore attempt $i/5 failed; clearing http cache"
             dotnet nuget locals http-cache --clear || true
             sleep 30
@@ -380,9 +290,7 @@ jobs:
           echo "::error::dotnet restore failed after 5 attempts"; exit 1
 
       - name: Build smoke app (simulator)
-        env:
-          CSPROJ: ${{ steps.pin.outputs.csproj }}
-        run: dotnet build "$CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM"
+        run: dotnet build "$SMOKE_CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM" -p:AppsFlyerMauiVersion="$RC_VERSION"
 
       - name: Run smoke on simulator (one retry)
         run: |
@@ -395,13 +303,8 @@ jobs:
         with:
           name: rc-smoke-ios-${{ github.run_number }}
           path: .af-smoke/reports/
-          if-no-files-found: warn
           retention-days: 30
 
-  # ===========================================================================
-  # Post rc-smoke/nuget.org on the release branch head: success only when both
-  # platforms pass.
-  # ===========================================================================
   post-check-run:
     name: Post rc-smoke/nuget.org check run
     needs: [resolve, smoke-android, smoke-ios]
@@ -443,11 +346,7 @@ jobs:
   notify-failure:
     name: Notify Slack on smoke failure
     needs: [resolve, smoke-android, smoke-ios]
-    if: >-
-      always() &&
-      needs.resolve.outputs.should_run == 'true' &&
-      (needs.smoke-android.result == 'failure' || needs.smoke-ios.result == 'failure' ||
-       needs.smoke-android.result == 'cancelled' || needs.smoke-ios.result == 'cancelled')
+    if: always() && needs.resolve.outputs.should_run == 'true' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
@@ -461,10 +360,8 @@ jobs:
               "text": "<!here>\n:warning: *MAUI rc-smoke failed for `${{ needs.resolve.outputs.rc_version }}`*\n\nThe RC is published on nuget.org but smoke checks did not pass on the artifact. Production promotion is blocked.\n\n*Smoke results:*\n• iOS: ${{ needs.smoke-ios.result }}\n• Android: ${{ needs.smoke-android.result }}\n\n*Branch:* ${{ needs.resolve.outputs.release_branch }}\n*Run:* ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n*Next step:* Bump to `rc.N+1` and rerun the RC-release workflow with `dry_run=false`. Republishing the same RC version is not supported by NuGet."
             }
 
-  # ===========================================================================
   # Post a skipped check so promotion can tell "not applicable" from "failing".
   # rc-promote.yml still blocks on skipped.
-  # ===========================================================================
   post-skipped-check:
     name: Post rc-smoke/nuget.org (skipped)
     needs: resolve
