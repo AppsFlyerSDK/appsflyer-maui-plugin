@@ -6,7 +6,7 @@ namespace AppsFlyer.Maui.Tests;
 /// Serializes tests that mutate <c>RpcBridge.PlatformOverride</c> so parallel runs cannot race.
 /// </summary>
 [CollectionDefinition(Name)]
-public sealed class PlatformOverrideCollection : ICollectionFixture<object>
+public sealed class PlatformOverrideCollection
 {
     public const string Name = "PlatformOverride";
 }

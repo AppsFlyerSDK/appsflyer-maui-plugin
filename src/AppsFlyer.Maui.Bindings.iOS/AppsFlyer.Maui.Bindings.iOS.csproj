@@ -5,15 +5,12 @@
     <TargetFramework>net10.0-ios26.0</TargetFramework>
     <Description>Internal iOS bindings for AppsFlyer.Maui (AppsFlyerRPCBridge + XCFrameworks).</Description>
     <IsBindingProject>true</IsBindingProject>
-    <NoBindingEmbedding>true</NoBindingEmbedding>
     <!-- AppsFlyerRPC uses Swift actors (AFRPCHandlerStateActor); concurrency runtime is OS-provided from iOS 15. -->
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="ApiDefinition.cs" />
     <ObjcBindingApiDefinition Include="ApiDefinition.cs" />
   </ItemGroup>
 

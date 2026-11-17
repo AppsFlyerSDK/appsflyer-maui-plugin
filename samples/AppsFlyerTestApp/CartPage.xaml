@@ -154,7 +154,16 @@
                            TextColor="#666666"
                            HorizontalTextAlignment="Center"
                            Margin="0,4,0,16" />
-                    <VerticalStackLayout x:Name="PurchaseLines" Spacing="0" />
+                    <VerticalStackLayout x:Name="PurchaseLines" Spacing="0">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="shop:CartGroup">
+                                <Grid ColumnDefinitions="*,Auto" Padding="0,6">
+                                    <Label Text="{Binding NameLabel}" FontSize="15" TextColor="#333333" LineBreakMode="TailTruncation" MaxLines="1" />
+                                    <Label Grid.Column="1" Text="{Binding PriceLabel}" FontSize="15" FontAttributes="Bold" TextColor="#333333" />
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
                     <Grid Margin="0,14,0,0" ColumnDefinitions="*,Auto">
                         <Label Text="Total paid"
                                FontSize="16"

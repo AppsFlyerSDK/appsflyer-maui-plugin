@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android;net10.0-ios26.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>AppsFlyer.Maui.QA</RootNamespace>
+    <!-- Tooling test-app contract: com.appsflyer.qa.<plugin> on both platforms. -->
+    <!-- Shared with Flutter/RN/Capacitor QA apps under the same DEV_KEY (see Cap capacitor.config.ts). -->
+    <ApplicationId>com.appsflyer.engagement</ApplicationId>
+    <ApplicationTitle>AF QA MAUI</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <!-- androidx.tracing (via AF Android SDK deps) declares minSdk 23. -->
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
+    <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
+    <ValidateXcodeVersion>false</ValidateXcodeVersion>
+    <MtouchLink>None</MtouchLink>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1422</NoWarn>
+    <!-- adb install needs embed; override with -p:EmbedAssembliesIntoApk=false for faster IDE Debug. -->
+    <EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AppsFlyer.Maui\AppsFlyer.Maui.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\shared\E2eStatus.cs" Link="E2eStatus.cs" />
+  </ItemGroup>
+
+  <!-- Keep Swift ObjC bridge class from dead-strip when ForceLoad static libs are linked. -->
+  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-ios'))">
+    <_CustomLinkFlags Include="-u" />
+    <_CustomLinkFlags Include="_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge" />
+    <PartialAppManifest Include="Platforms\iOS\Info.plist" />
+  </ItemGroup>
+
+  <Import Project="QaEnv.targets" />
+</Project>

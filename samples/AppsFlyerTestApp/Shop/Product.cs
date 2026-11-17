@@ -1,6 +1,6 @@
 namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp.Shop;
 
-public sealed class Product
+public sealed record Product
 {
     public required string Name { get; init; }
     public required string ImageFile { get; init; }

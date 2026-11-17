@@ -25,14 +25,7 @@ public partial class ItemPage : ContentPage
             PriceLabel.Text = $"{Product.FormatPrice(newPrice)} USD";
             DiscountLabel.Text = $"{discountPercent:0.#}% OFF";
             DiscountBadge.IsVisible = true;
-            _cartProduct = new Product
-            {
-                Name = product.Name,
-                ImageFile = product.ImageFile,
-                Image = product.Image,
-                Info = product.Info,
-                Price = newPrice,
-            };
+            _cartProduct = product with { Price = newPrice };
         }
         else
         {

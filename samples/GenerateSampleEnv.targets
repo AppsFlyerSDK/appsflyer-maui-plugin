@@ -13,17 +13,13 @@
            Text="Missing $(_SampleDotEnvPath). Copy .env.example to .env and set AF_DEV_KEY / AF_APPLE_APP_ID." />
     <PropertyGroup>
       <_SampleDotEnv>$([System.IO.File]::ReadAllText('$(_SampleDotEnvPath)'))</_SampleDotEnv>
-      <_SampleDevKey>$([System.Text.RegularExpressions.Regex]::Replace($(_SampleDotEnv), $(_SampleEnvPattern.Replace('{0}', 'AF_DEV_KEY')), '$1$2$3'))</_SampleDevKey>
-      <_SampleAppleAppId>$([System.Text.RegularExpressions.Regex]::Replace($(_SampleDotEnv), $(_SampleEnvPattern.Replace('{0}', 'AF_APPLE_APP_ID')), '$1$2$3'))</_SampleAppleAppId>
+      <_SampleDevKey>$([System.Text.RegularExpressions.Regex]::Replace($(_SampleDotEnv), $(_SampleEnvPattern.Replace('{0}', 'AF_DEV_KEY')), '$1$2$3').Trim())</_SampleDevKey>
+      <_SampleAppleAppId>$([System.Text.RegularExpressions.Regex]::Replace($(_SampleDotEnv), $(_SampleEnvPattern.Replace('{0}', 'AF_APPLE_APP_ID')), '$1$2$3').Trim())</_SampleAppleAppId>
     </PropertyGroup>
-    <Error Condition="'$(_SampleDevKey)' == '' Or '$(_SampleAppleAppId)' == ''"
-           Text="$(_SampleDotEnvPath) must set AF_DEV_KEY and AF_APPLE_APP_ID." />
-    <PropertyGroup>
-      <_SampleDevKeyEscaped>$(_SampleDevKey.Replace('\', '\\').Replace('"', '\"'))</_SampleDevKeyEscaped>
-      <_SampleAppleAppIdEscaped>$(_SampleAppleAppId.Replace('\', '\\').Replace('"', '\"'))</_SampleAppleAppIdEscaped>
-    </PropertyGroup>
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch($(_SampleDevKey), '^[A-Za-z0-9_.-]+\z')) Or !$([System.Text.RegularExpressions.Regex]::IsMatch($(_SampleAppleAppId), '^[A-Za-z0-9_.-]+\z'))"
+           Text="$(_SampleDotEnvPath) must set valid AF_DEV_KEY and AF_APPLE_APP_ID ([A-Za-z0-9_.-]+)." />
     <WriteLinesToFile File="$(IntermediateOutputPath)SampleEnv.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="// &lt;auto-generated/&gt;;internal static class SampleEnv { public const string DevKey = &quot;$(_SampleDevKeyEscaped)&quot;%3B public const string AppleAppId = &quot;$(_SampleAppleAppIdEscaped)&quot;%3B }" />
+                      Lines="// &lt;auto-generated/&gt;;internal static class SampleEnv { public const string DevKey = &quot;$(_SampleDevKey)&quot;%3B public const string AppleAppId = &quot;$(_SampleAppleAppId)&quot;%3B }" />
     <ItemGroup>
       <Compile Include="$(IntermediateOutputPath)SampleEnv.g.cs" />
       <FileWrites Include="$(IntermediateOutputPath)SampleEnv.g.cs" />

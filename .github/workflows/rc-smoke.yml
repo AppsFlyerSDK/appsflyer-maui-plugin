@@ -1,0 +1,498 @@
+# =============================================================================
+# RC Smoke - post-publish validation against the nuget.org RC artifact
+# =============================================================================
+#
+# Stage: RC-SMOKE in appsflyer-mobile-plugin-tooling/contracts/rc-release-contract.md.
+#
+# Fires after rc-release.yml ("RC - Release Candidate") completes. Pins
+# samples/AppsFlyer.Maui.Smoke to AppsFlyer.Maui <X.Y.Z-rc.N> from nuget.org,
+# runs SMOKE-001/002/003 (.af-smoke/rc-test-plan.json) on both platforms with
+# one retry, uploads reports, and posts a check run named rc-smoke/nuget.org
+# on the release branch head SHA. rc-promote.yml requires that check to be
+# `success`; `skipped` (dry run, not indexed in time) does not count.
+#
+# Manual dispatch reruns smoke for an RC that is already on nuget.org.
+#
+# Secrets:
+#   ENV_FILE       contents of .env (AF_DEV_KEY, AF_APPLE_APP_ID); never echoed
+#   CI_SLACK_HOOK  incoming webhook (same name as RN); smoke-failure notify only
+# =============================================================================
+
+name: RC Smoke - nuget.org artifact
+
+on:
+  workflow_run:
+    workflows: ["RC - Release Candidate"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      rc_version:
+        description: 'RC version to smoke, e.g. 7.0.4-rc.1 (must be on nuget.org)'
+        required: true
+        type: string
+      release_branch:
+        description: 'Release branch to post rc-smoke/nuget.org on, e.g. releases/7.x.x/7.0.x/7.0.4-rc.1'
+        required: true
+        type: string
+
+concurrency:
+  group: rc-smoke-${{ github.event.workflow_run.id || inputs.release_branch }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  NUGET_FLAT_CONTAINER: https://api.nuget.org/v3-flatcontainer
+  SMOKE_DIR: samples/AppsFlyer.Maui.Smoke
+  SMOKE_PLAN: .af-smoke/rc-test-plan.json
+  CHECK_NAME: rc-smoke/nuget.org
+
+jobs:
+  # ===========================================================================
+  # Resolve RC version + branch. workflow_run only exposes the ref rc-release
+  # was dispatched from (e.g. development), never the releases/** branch it
+  # cut, so the parent's rc-context artifact is the source of truth.
+  # ===========================================================================
+  resolve:
+    name: Resolve RC context
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+      skip_reason: ${{ steps.decide.outputs.skip_reason }}
+      rc_version: ${{ steps.decide.outputs.rc_version }}
+      release_branch: ${{ steps.decide.outputs.release_branch }}
+      head_sha: ${{ steps.decide.outputs.head_sha }}
+    steps:
+      # Parent success implies rc-context was uploaded; fail hard on download errors (no silent skip).
+      - name: Download parent RC context (workflow_run path)
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+        uses: actions/download-artifact@v7
+        with:
+          name: rc-context
+          path: rc-context
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Read RC context
+        id: context
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PARENT_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          INPUT_VERSION: ${{ inputs.rc_version }}
+          INPUT_BRANCH: ${{ inputs.release_branch }}
+        run: |
+          set -euo pipefail
+          emit() { { echo "version=$1"; echo "branch=$2"; echo "dry_run=$3"; echo "reason=$4"; } >> "$GITHUB_OUTPUT"; }
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            VERSION="$INPUT_VERSION"; BRANCH="$INPUT_BRANCH"; DRY=false
+          elif [[ "$PARENT_CONCLUSION" != "success" ]]; then
+            echo "Parent RC-release run was $PARENT_CONCLUSION; skipping smoke."
+            emit "" "" false parent_not_success; exit 0
+          elif [[ ! -f rc-context/rc-context.json ]]; then
+            echo "Parent run has no rc-context artifact; skipping smoke."
+            emit "" "" false no_rc_context; exit 0
+          else
+            VERSION="$(jq -r '.version' rc-context/rc-context.json)"
+            BRANCH="$(jq -r '.release_branch' rc-context/rc-context.json)"
+            DRY="$(jq -r '.dry_run' rc-context/rc-context.json)"
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not an X.Y.Z-rc.N version"; exit 1
+          fi
+          if [[ ! "$BRANCH" =~ ^releases/[0-9A-Za-z._/-]+$ ]]; then
+            echo "::error::'$BRANCH' is not a releases/** branch"; exit 1
+          fi
+          echo "RC $VERSION on $BRANCH (dry_run=$DRY)"
+          emit "$VERSION" "$BRANCH" "$DRY" ""
+
+      - name: Checkout release branch
+        if: steps.context.outputs.branch != ''
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.context.outputs.branch }}
+
+      - name: Decide whether to run
+        id: decide
+        env:
+          VERSION: ${{ steps.context.outputs.version }}
+          BRANCH: ${{ steps.context.outputs.branch }}
+          DRY_RUN: ${{ steps.context.outputs.dry_run }}
+          REASON: ${{ steps.context.outputs.reason }}
+        run: |
+          set -euo pipefail
+          emit() { { echo "should_run=$1"; echo "skip_reason=$2"; echo "rc_version=$VERSION"; echo "release_branch=$BRANCH"; echo "head_sha=$3"; } >> "$GITHUB_OUTPUT"; }
+
+          # No branch means nowhere to post a check run.
+          if [[ -z "$BRANCH" ]]; then emit false "$REASON" ""; exit 0; fi
+
+          HEAD_SHA="$(git rev-parse HEAD)"
+          PROPS_VERSION="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
+          if [[ "$PROPS_VERSION" != "$VERSION" ]]; then
+            echo "Directory.Build.props on $BRANCH has '$PROPS_VERSION', expected '$VERSION'; skipping."
+            emit false version_mismatch "$HEAD_SHA"; exit 0
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "Parent RC-release was a dry run; nothing on nuget.org to smoke."
+            emit false dry_run "$HEAD_SHA"; exit 0
+          fi
+
+          # nuget.org validation + flat-container indexing usually takes 5-20 min.
+          MAX_WAIT_SECONDS=1800
+          POLL_INTERVAL_SECONDS=30
+          VER_LC="$(tr '[:upper:]' '[:lower:]' <<<"$VERSION")"
+          ELAPSED=0
+          while (( ELAPSED < MAX_WAIT_SECONDS )); do
+            missing=""
+            for id in appsflyer.maui.bindings.android appsflyer.maui.bindings.ios appsflyer.maui; do
+              if ! curl -fsSL "$NUGET_FLAT_CONTAINER/$id/index.json" 2>/dev/null \
+                | jq -e --arg v "$VER_LC" '.versions | index($v)' >/dev/null; then
+                missing="$missing $id"
+              fi
+            done
+            if [[ -z "$missing" ]]; then
+              echo "RC $VERSION indexed on nuget.org after ${ELAPSED}s."
+              emit true "" "$HEAD_SHA"; exit 0
+            fi
+            echo "Not indexed yet:$missing (waited ${ELAPSED}s)"
+            sleep "$POLL_INTERVAL_SECONDS"
+            ELAPSED=$(( ELAPSED + POLL_INTERVAL_SECONDS ))
+          done
+          echo "RC $VERSION was not indexed within ${MAX_WAIT_SECONDS}s; posting a skipped check."
+          emit false not_on_nuget "$HEAD_SHA"
+
+  # ===========================================================================
+  # Android smoke against the published RC.
+  # ===========================================================================
+  smoke-android:
+    name: rc-smoke Android
+    needs: resolve
+    if: needs.resolve.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
+      TFM: net10.0-android
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.resolve.outputs.head_sha }}
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          global-json-file: global.json
+
+      - name: Install Android workloads
+        run: dotnet workload install android maui-android
+
+      - name: Pin smoke app to the RC
+        id: pin
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          csprojs=("$SMOKE_DIR"/*.csproj)
+          CSPROJ="${csprojs[0]:-}"
+          [[ -n "$CSPROJ" ]] || { echo "::error::No csproj under $SMOKE_DIR"; exit 1; }
+          if ! grep -qE '<PackageReference[^>]*Include="AppsFlyer\.Maui"' "$CSPROJ"; then
+            echo "::error::$CSPROJ has no AppsFlyer.Maui PackageReference to pin"; exit 1
+          fi
+          sed -i -E 's|(<PackageReference[^>]*Include="AppsFlyer\.Maui"[^>]*Version=")[^"]*(")|\1'"$RC_VERSION"'\2|' "$CSPROJ"
+          grep -nE 'Include="AppsFlyer\.Maui"' "$CSPROJ"
+          grep -qF "Version=\"$RC_VERSION\"" "$CSPROJ"
+          echo "csproj=$CSPROJ" >> "$GITHUB_OUTPUT"
+
+      - name: Write .env
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          if [[ -z "$ENV_FILE" ]]; then echo "::error::ENV_FILE secret is not set"; exit 1; fi
+          printf '%s\n' "$ENV_FILE" > .env
+          chmod 600 .env
+
+      # TargetFrameworks override keeps Linux restore from evaluating the iOS TFM.
+      - name: Restore RC from nuget.org (retry for CDN lag)
+        env:
+          CSPROJ: ${{ steps.pin.outputs.csproj }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if dotnet restore "$CSPROJ" -p:TargetFrameworks="$TFM"; then exit 0; fi
+            echo "restore attempt $i/5 failed; clearing http cache"
+            dotnet nuget locals http-cache --clear || true
+            sleep 30
+          done
+          echo "::error::dotnet restore failed after 5 attempts"; exit 1
+
+      - name: Build smoke app
+        env:
+          CSPROJ: ${{ steps.pin.outputs.csproj }}
+        run: dotnet build "$CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM"
+
+      - name: Run smoke on emulator (one retry)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
+          disable-animations: true
+          # Each line runs as its own `sh -c`; keep shell constructs on one line.
+          script: |
+            adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com 2>&1 | head -5' || { sleep 10; adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com 2>&1 | head -5'; } || { echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
+            bash scripts/af-scenario-runner.sh --platform android --plan "$SMOKE_PLAN" || { echo "::warning::Smoke attempt 1 failed; retrying once"; bash scripts/af-scenario-runner.sh --platform android --plan "$SMOKE_PLAN"; }
+
+      - name: Upload smoke reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rc-smoke-android-${{ github.run_number }}
+          path: .af-smoke/reports/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ===========================================================================
+  # iOS smoke against the published RC.
+  # ===========================================================================
+  smoke-ios:
+    name: rc-smoke iOS
+    needs: resolve
+    if: needs.resolve.outputs.should_run == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
+      TFM: net10.0-ios26.0
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.resolve.outputs.head_sha }}
+
+      - name: Select Xcode 26
+        run: |
+          shopt -s nullglob
+          candidates=(/Applications/Xcode_26.0*.app)
+          (( ${#candidates[@]} )) || candidates=(/Applications/Xcode_26*.app)
+          (( ${#candidates[@]} )) || { echo "::error::No Xcode 26 on this runner"; exit 1; }
+          XCODE="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Install iOS workloads
+        run: dotnet workload install ios maui-ios
+
+      - name: Boot iOS simulator (plain iPhone, newest iOS 17/18)
+        run: |
+          set -euo pipefail
+          DEVICES_JSON="$(xcrun simctl list -j devices available)"
+          UDID="$(echo "$DEVICES_JSON" | jq -r '
+            .devices
+            | to_entries
+            | map(select(.key | test("iOS-1[78]")))
+            | sort_by(.key) | reverse
+            | map(.value | map(select(.name | test("^iPhone 1[5-7]$"))) | first | select(. != null))
+            | first // empty
+            | .udid // empty
+          ')"
+          if [[ -z "$UDID" ]]; then
+            echo "No plain iPhone 15/16/17 on iOS 17/18; falling back to first available iPhone."
+            UDID="$(echo "$DEVICES_JSON" | jq -r '.devices[][] | select(.name | test("^iPhone")) | .udid' | head -1)"
+          fi
+          [[ -n "$UDID" ]] || { echo "::error::No iOS simulator available"; exit 1; }
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "IOS_SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Pin smoke app to the RC
+        id: pin
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          csprojs=("$SMOKE_DIR"/*.csproj)
+          CSPROJ="${csprojs[0]:-}"
+          [[ -n "$CSPROJ" ]] || { echo "::error::No csproj under $SMOKE_DIR"; exit 1; }
+          if ! grep -qE '<PackageReference[^>]*Include="AppsFlyer\.Maui"' "$CSPROJ"; then
+            echo "::error::$CSPROJ has no AppsFlyer.Maui PackageReference to pin"; exit 1
+          fi
+          sed -i.bak -E 's|(<PackageReference[^>]*Include="AppsFlyer\.Maui"[^>]*Version=")[^"]*(")|\1'"$RC_VERSION"'\2|' "$CSPROJ"
+          rm -f "$CSPROJ.bak"
+          grep -nE 'Include="AppsFlyer\.Maui"' "$CSPROJ"
+          grep -qF "Version=\"$RC_VERSION\"" "$CSPROJ"
+          echo "csproj=$CSPROJ" >> "$GITHUB_OUTPUT"
+
+      - name: Write .env
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          if [[ -z "$ENV_FILE" ]]; then echo "::error::ENV_FILE secret is not set"; exit 1; fi
+          printf '%s\n' "$ENV_FILE" > .env
+          chmod 600 .env
+
+      - name: Restore RC from nuget.org (retry for CDN lag)
+        env:
+          CSPROJ: ${{ steps.pin.outputs.csproj }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if dotnet restore "$CSPROJ" -p:TargetFrameworks="$TFM"; then exit 0; fi
+            echo "restore attempt $i/5 failed; clearing http cache"
+            dotnet nuget locals http-cache --clear || true
+            sleep 30
+          done
+          echo "::error::dotnet restore failed after 5 attempts"; exit 1
+
+      - name: Build smoke app (simulator)
+        env:
+          CSPROJ: ${{ steps.pin.outputs.csproj }}
+        run: dotnet build "$CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM"
+
+      - name: Run smoke on simulator (one retry)
+        run: |
+          bash scripts/af-scenario-runner.sh --platform ios --plan "$SMOKE_PLAN" \
+            || { echo "::warning::Smoke attempt 1 failed; retrying once"; bash scripts/af-scenario-runner.sh --platform ios --plan "$SMOKE_PLAN"; }
+
+      - name: Upload smoke reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rc-smoke-ios-${{ github.run_number }}
+          path: .af-smoke/reports/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ===========================================================================
+  # Post rc-smoke/nuget.org on the release branch head: success only when both
+  # platforms pass.
+  # ===========================================================================
+  post-check-run:
+    name: Post rc-smoke/nuget.org check run
+    needs: [resolve, smoke-android, smoke-ios]
+    if: always() && needs.resolve.outputs.should_run == 'true' && needs.resolve.outputs.head_sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+    steps:
+      - name: Post check run
+        uses: actions/github-script@v7
+        env:
+          HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
+          RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
+          ANDROID_RESULT: ${{ needs.smoke-android.result }}
+          IOS_RESULT: ${{ needs.smoke-ios.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const { HEAD_SHA, RC_VERSION, ANDROID_RESULT, IOS_RESULT, RUN_URL, CHECK_NAME } = process.env;
+            const bothGreen = ANDROID_RESULT === 'success' && IOS_RESULT === 'success';
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: CHECK_NAME,
+              head_sha: HEAD_SHA,
+              status: 'completed',
+              conclusion: bothGreen ? 'success' : 'failure',
+              details_url: RUN_URL,
+              output: {
+                title: bothGreen ? 'rc-smoke PASS' : 'rc-smoke FAIL',
+                summary: `rc-smoke on nuget.org RC \`${RC_VERSION}\`\n\n` +
+                  `- Android: **${ANDROID_RESULT}**\n` +
+                  `- iOS: **${IOS_RESULT}**\n\n` +
+                  `Reports: ${RUN_URL}`
+              }
+            });
+
+  # Same secret as RN: CI_SLACK_HOOK. Fire only when a real smoke run fails.
+  notify-failure:
+    name: Notify Slack on smoke failure
+    needs: [resolve, smoke-android, smoke-ios]
+    if: >-
+      always() &&
+      needs.resolve.outputs.should_run == 'true' &&
+      (needs.smoke-android.result == 'failure' || needs.smoke-ios.result == 'failure' ||
+       needs.smoke-android.result == 'cancelled' || needs.smoke-ios.result == 'cancelled')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Slack failure notification
+        uses: slackapi/slack-github-action@v1
+        continue-on-error: true
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_HOOK }}
+        with:
+          payload: |
+            {
+              "text": "<!here>\n:warning: *MAUI rc-smoke failed for `${{ needs.resolve.outputs.rc_version }}`*\n\nThe RC is published on nuget.org but smoke checks did not pass on the artifact. Production promotion is blocked.\n\n*Smoke results:*\n• iOS: ${{ needs.smoke-ios.result }}\n• Android: ${{ needs.smoke-android.result }}\n\n*Branch:* ${{ needs.resolve.outputs.release_branch }}\n*Run:* ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n*Next step:* Bump to `rc.N+1` and rerun the RC-release workflow with `dry_run=false`. Republishing the same RC version is not supported by NuGet."
+            }
+
+  # ===========================================================================
+  # Post a skipped check so promotion can tell "not applicable" from "failing".
+  # rc-promote.yml still blocks on skipped.
+  # ===========================================================================
+  post-skipped-check:
+    name: Post rc-smoke/nuget.org (skipped)
+    needs: resolve
+    if: needs.resolve.outputs.should_run == 'false' && needs.resolve.outputs.head_sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+    steps:
+      - name: Post skipped check run
+        uses: actions/github-script@v7
+        env:
+          HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
+          SKIP_REASON: ${{ needs.resolve.outputs.skip_reason }}
+          RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const { HEAD_SHA, SKIP_REASON, RC_VERSION, RUN_URL, CHECK_NAME } = process.env;
+            const reasonLabels = {
+              dry_run: 'Parent RC-release run was a dry run',
+              not_on_nuget: 'RC not indexed on nuget.org in time',
+              version_mismatch: 'Directory.Build.props on the release branch does not match the RC version'
+            };
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: CHECK_NAME,
+              head_sha: HEAD_SHA,
+              status: 'completed',
+              conclusion: 'skipped',
+              details_url: RUN_URL,
+              output: {
+                title: 'rc-smoke skipped',
+                summary: `Skipped: ${reasonLabels[SKIP_REASON] || SKIP_REASON}\n\n` +
+                  `Version: \`${RC_VERSION || '(unknown)'}\`\n\nRun: ${RUN_URL}\n\n` +
+                  `rc-promote.yml does not accept \`skipped\`. Publish the RC for real (\`dry_run=false\`) or rerun this workflow once it is indexed.`
+              }
+            });

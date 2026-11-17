@@ -8,6 +8,9 @@
     <IsPackable Condition="'$(AFCiNet10)' == 'true'">false</IsPackable>
     <SkipRpcCodegen Condition="'$(AFCiNet10)' == 'true'">true</SkipRpcCodegen>
     <Description>AppsFlyer SDK for .NET MAUI (Android and iOS) via the SDK 7 RPC bridge.</Description>
+    <!-- Consumer README/icon only on the facade nupkg (not Bindings.*). -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>nuget-icon.png</PackageIcon>
     <!-- Resolves Microsoft.Maui.* on platform TFMs for UseAppsFlyer / lifecycle. -->
     <UseMaui Condition="'$(AFCiNet10)' != 'true'">true</UseMaui>
     <UseMaui Condition="'$(AFCiNet10)' == 'true'">false</UseMaui>
@@ -48,20 +51,22 @@
     <Compile Remove="NotExposedRpcMethods.cs" />
     <None Include="NotExposedRpcMethods.cs" />
     <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\nuget-icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
+    <!-- PrivateAssets: analyzers stay local for `make alinter` / IDE; never flow into AppsFlyer.Maui nupkg deps. -->
+    <PackageReference Include="Roslynator.Analyzers" Version="5.0.1" PrivateAssets="all" />
+    <PackageReference Include="Roslynator.Formatting.Analyzers" Version="5.0.1" PrivateAssets="all" />
   </ItemGroup>
 
   <!-- Align AndroidX with MAUI 10.0.110 + Bindings.Android / Play Integrity (same pins as sample). -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
-    <PackageReference Include="Xamarin.AndroidX.Fragment" Version="1.9.0" />
     <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" />
     <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
-    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" Version="2.11.0.1" />
     <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
-    <PackageReference Include="Xamarin.AndroidX.Collection.Jvm" Version="1.6.0.1" />
     <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
   </ItemGroup>
 

@@ -2,19 +2,15 @@ package com.appsflyer.maui;
 
 import com.appsflyer.pluginbridge.model.RpcResponse;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -27,8 +23,7 @@ public class RpcEnvelopeTest {
 
     @Test
     public void successEnvelopeCarriesData() throws Exception {
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("uid", "abc123");
+        Map<String, Object> payload = Map.of("uid", "abc123");
 
         JSONObject envelope = new JSONObject(RpcEnvelope.from(new RpcResponse.Success<>(payload)));
 
@@ -78,26 +73,12 @@ public class RpcEnvelopeTest {
 
     // android.jar's org.json (first on the compile classpath) has no JSONObject.similar.
     private static Map<String, Object> canonical(JSONObject json) throws Exception {
-        Map<String, Object> map = new TreeMap<>();
+        Map<String, Object> map = new HashMap<>();
         for (Iterator<String> keys = json.keys(); keys.hasNext(); ) {
             String key = keys.next();
-            map.put(key, canonicalValue(json.get(key)));
+            Object value = json.get(key);
+            map.put(key, value instanceof JSONObject nested ? canonical(nested) : value);
         }
         return map;
-    }
-
-    private static Object canonicalValue(Object value) throws Exception {
-        if (value instanceof JSONObject) {
-            return canonical((JSONObject) value);
-        }
-        if (value instanceof JSONArray) {
-            JSONArray array = (JSONArray) value;
-            List<Object> list = new ArrayList<>(array.length());
-            for (int i = 0; i < array.length(); i++) {
-                list.add(canonicalValue(array.get(i)));
-            }
-            return list;
-        }
-        return value;
     }
 }

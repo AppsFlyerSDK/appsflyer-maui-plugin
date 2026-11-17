@@ -12,9 +12,6 @@ namespace AppsFlyer.Maui.Internal;
 /// </summary>
 internal sealed class RpcBridge
 {
-    private static readonly JsonElement EmptyParams =
-        JsonSerializer.Deserialize("{}", RpcJsonContext.Default.JsonElement);
-
     private readonly IRpcTransport? _transport;
     private readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
     private int _nextId = -1;
@@ -72,10 +69,7 @@ internal sealed class RpcBridge
         if (platformRpc is not null && parameters is not null)
             parameters = RpcResolver.ApplyMappings(parameters, platformRpc.Mappings);
 
-        JsonElement? json = parameters is null
-            ? null
-            : JsonSerializer.SerializeToElement(parameters, RpcJsonContext.Default.JsonObject);
-        return SendAsync(schemaName, platformRpc?.WireName, json, cancellationToken);
+        return SendAsync(schemaName, platformRpc?.WireName, parameters, cancellationToken);
     }
 
     /// <summary>
@@ -88,7 +82,7 @@ internal sealed class RpcBridge
     internal async Task<RpcEnvelope> SendAsync(
         string method,
         string? wireName,
-        JsonElement? parameters = null,
+        JsonObject? parameters = null,
         CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
@@ -105,11 +99,8 @@ internal sealed class RpcBridge
                     "AppsFlyer.Maui supports Android and iOS only. Windows and Mac Catalyst are not supported.");
             }
 
-            var paramsElement = parameters is { ValueKind: not (JsonValueKind.Undefined or JsonValueKind.Null) } value
-                ? value
-                : EmptyParams;
             var requestJson = JsonSerializer.Serialize(
-                new RpcRequest(id, wireName, paramsElement),
+                new RpcRequest(id, wireName, parameters ?? new JsonObject()),
                 RpcJsonContext.Default.RpcRequest);
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -170,22 +161,38 @@ internal sealed class RpcBridge
     // al: keep hardcode — RpcMap no longer emits unread callbackMappings/EventNames
     internal void HandleNativeEventJson(string eventJson)
     {
-        var envelope = RpcEventEnvelope.TryParse(eventJson);
-        switch (envelope?.Event)
+        if (string.IsNullOrWhiteSpace(eventJson))
+            return;
+
+        try
         {
-            case "onConversionDataSuccess":
-                ConversionDataSuccess?.Invoke(new ConversionDataEventArgs(RpcJson.ToDictionary(envelope.Data)));
-                break;
-            case "onConversionDataFail":
-                ConversionDataFail?.Invoke(ParseConversionFail(envelope.Data));
-                break;
-            case "onDeepLinking": // Android
-            case "onDeepLinkReceived": // iOS (callbackMappings.ios.onDeepLinking)
-                DeepLinkReceived?.Invoke(new DeepLinkEventArgs(DeepLink.ParseEventData(envelope.Data)));
-                break;
-            case "onSessionReady":
-                SessionReady?.Invoke(new SessionReadyEventArgs());
-                break;
+            using var doc = JsonDocument.Parse(eventJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("event", out var ev) &&
+                ev.ValueKind == JsonValueKind.String)
+            {
+                doc.RootElement.TryGetProperty("data", out var data);
+                switch (ev.GetString())
+                {
+                    case "onConversionDataSuccess":
+                        ConversionDataSuccess?.Invoke(new ConversionDataEventArgs(RpcJson.ToDictionary(data)));
+                        break;
+                    case "onConversionDataFail":
+                        ConversionDataFail?.Invoke(ParseConversionFail(data));
+                        break;
+                    case "onDeepLinking": // Android
+                    case "onDeepLinkReceived": // iOS (callbackMappings.ios.onDeepLinking)
+                        DeepLinkReceived?.Invoke(new DeepLinkEventArgs(DeepLink.ParseEventData(data)));
+                        break;
+                    case "onSessionReady":
+                        SessionReady?.Invoke(new SessionReadyEventArgs());
+                        break;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore malformed native event JSON.
         }
     }
 
@@ -218,6 +225,7 @@ internal sealed class RpcBridge
             throw new AppsFlyerException(AppsFlyerExceptionKind.Protocol, protocolError.Code, message);
         }
 
+        // Only explicit success:false is an SDK failure; omitted success (null) matches empty-envelope parity.
         if (envelope.Result is { Success: false } result)
         {
             var code = TryGetSdkCode(result);

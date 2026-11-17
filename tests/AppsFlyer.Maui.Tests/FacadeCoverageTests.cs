@@ -7,8 +7,10 @@ using Xunit;
 namespace AppsFlyer.Maui.Tests;
 
 [Collection(PlatformOverrideCollection.Name)]
-public sealed class FacadeCoverageTests
+public sealed class FacadeCoverageTests : IDisposable
 {
+    public void Dispose() => RpcBridge.PlatformOverride = null;
+
     [Fact]
     public void Every_exposed_method_has_a_csharp_facade()
     {
@@ -28,58 +30,33 @@ public sealed class FacadeCoverageTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task IsSessionReady_reads_bool_from_result_data(bool value)
-    {
-        await WithAndroidSdk(value, async (sdk, transport) =>
-        {
-            Assert.Equal(value, await sdk.IsSessionReady());
-            Assert.Contains("\"method\":\"isSessionReady\"", Assert.Single(transport.Requests), StringComparison.Ordinal);
-        });
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task IsStopped_reads_bool_from_result_data(bool value)
-    {
-        await WithAndroidSdk(value, async (sdk, transport) =>
-        {
-            Assert.Equal(value, await sdk.IsStopped());
-            Assert.Contains("\"method\":\"isStopped\"", Assert.Single(transport.Requests), StringComparison.Ordinal);
-        });
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task IsPreInstalledApp_reads_bool_from_result_data(bool value)
-    {
-        await WithAndroidSdk(value, async (sdk, transport) =>
-        {
-#pragma warning disable CA1416 // net10.0 test host; PlatformOverride selects android wire
-            Assert.Equal(value, await sdk.Android.IsPreInstalledApp());
-#pragma warning restore CA1416
-            Assert.Contains("\"method\":\"isPreInstalledApp\"", Assert.Single(transport.Requests), StringComparison.Ordinal);
-        });
-    }
-
-    private static async Task WithAndroidSdk(bool value, Func<AppsFlyerSdk, FakeRpcTransport, Task> act)
+    [InlineData("isSessionReady", true)]
+    [InlineData("isSessionReady", false)]
+    [InlineData("isStopped", true)]
+    [InlineData("isStopped", false)]
+    [InlineData("isPreInstalledApp", true)]
+    [InlineData("isPreInstalledApp", false)]
+    public async Task Boolean_facade_reads_bool_from_result_data(string expectedWire, bool value)
     {
         var transport = new FakeRpcTransport
         {
             DefaultHandler = (request, _) => FakeRpcTransport.EchoSuccess(request, value ? "true" : "false"),
         };
         RpcBridge.PlatformOverride = "android";
-        try
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+
+        var actual = expectedWire switch
         {
-            await act(new AppsFlyerSdk(new RpcBridge(transport)), transport);
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+            "isSessionReady" => await sdk.IsSessionReady(),
+            "isStopped" => await sdk.IsStopped(),
+#pragma warning disable CA1416 // net10.0 test host; PlatformOverride selects android wire
+            "isPreInstalledApp" => await sdk.Android.IsPreInstalledApp(),
+#pragma warning restore CA1416
+            _ => throw new ArgumentOutOfRangeException(nameof(expectedWire)),
+        };
+
+        Assert.Equal(value, actual);
+        Assert.Contains($"\"method\":\"{expectedWire}\"", Assert.Single(transport.Requests), StringComparison.Ordinal);
     }
 
     private static bool HasInstanceMethod(Assembly assembly, string target, bool internalOnly)

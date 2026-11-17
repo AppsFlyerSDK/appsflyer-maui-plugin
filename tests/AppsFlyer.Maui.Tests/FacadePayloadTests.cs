@@ -8,9 +8,11 @@ namespace AppsFlyer.Maui.Tests;
 
 /// <summary>Exact wire method + params each hand-written facade sends, per schema rpc/mappings.</summary>
 [Collection(PlatformOverrideCollection.Name)]
-public sealed class FacadePayloadTests
+public sealed class FacadePayloadTests : IDisposable
 {
     private static readonly Dictionary<string, string> AdditionalParameters = new() { ["currency"] = "USD" };
+
+    public void Dispose() => RpcBridge.PlatformOverride = null;
 
     [Theory]
     [InlineData("android", "init", """{"devKey":"dev-key"}""")]
@@ -135,8 +137,7 @@ public sealed class FacadePayloadTests
             """{"status":"valid"}""");
 
         AssertRequest(Assert.Single(requests), "validateAndLogInAppPurchase", expectedParams);
-        using var expected = JsonDocument.Parse("""{"status":"valid"}""");
-        Assert.True(JsonElement.DeepEquals(expected.RootElement, result), result.ToString());
+        Assert.True(JsonElement.DeepEquals(JsonElement.Parse("""{"status":"valid"}"""), result), result.ToString());
     }
 
     [Fact]
@@ -158,6 +159,16 @@ public sealed class FacadePayloadTests
         var requests = await Capture(platform, sdk => sdk.UpdateUninstallToken("0a1b2c3d"));
 
         AssertRequest(Assert.Single(requests), wire, expectedParams);
+    }
+
+    [Theory]
+    [InlineData("android", "subscribeForDeepLink")]
+    [InlineData("ios", "registerDeeplinkListener")]
+    public async Task RegisterDeepLinkListener_uses_platform_wire(string platform, string wire)
+    {
+        var requests = await Capture(platform, sdk => sdk.RegisterDeepLinkListener());
+
+        AssertRequest(Assert.Single(requests), wire, "{}");
     }
 
     [Theory]
@@ -201,15 +212,8 @@ public sealed class FacadePayloadTests
     {
         var transport = new FakeRpcTransport { DefaultHandler = (request, _) => FakeRpcTransport.EchoSuccess(request, dataJson) };
         RpcBridge.PlatformOverride = platform;
-        try
-        {
-            await act(new AppsFlyerSdk(new RpcBridge(transport)));
-            return transport.Requests.ConvertAll(r => JsonNode.Parse(r)!.AsObject());
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        await act(new AppsFlyerSdk(new RpcBridge(transport)));
+        return transport.Requests.ConvertAll(r => JsonNode.Parse(r)!.AsObject());
     }
 
     private static void AssertRequest(JsonObject request, string wire, string expectedParams) =>

@@ -52,8 +52,11 @@ native/ios/frameworks/_zips/
 
 # Internal delivery / pack notes (not for plugin consumers)
 docs/plans/
+docs/specs/
 docs/known-issues.md
 docs/r2-ios-linkage.md
 docs/pack-proof.md
 docs/nuget-prefix-reservation.md
 .reviews/
+.af-e2e/reports/
+.af-smoke/reports/

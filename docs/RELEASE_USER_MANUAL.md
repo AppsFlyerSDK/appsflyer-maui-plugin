@@ -1,0 +1,178 @@
+# Release user manual (AppsFlyer MAUI plugin)
+
+Operator guide for cutting and shipping a release candidate (RC) of `AppsFlyer.Maui`. Read it end to end the first time. After that you'll mostly use steps 1, 4, and 5.
+
+The pipeline follows the shared RC contract in [`appsflyer-mobile-plugin-tooling`](https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling), the same flow the Flutter plugin uses. This manual maps the contract's stage IDs to the MAUI workflow files. For stage meaning and pass criteria, read the [RC release contract](https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/contracts/rc-release-contract.md). The Flutter equivalent of this manual is [`examples/flutter/RELEASE_USER_MANUAL.md`](https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/examples/flutter/RELEASE_USER_MANUAL.md).
+
+You don't need a local checkout to run a release. Everything runs from the Actions tab.
+
+Scope: this manual covers the RC pipeline through the production publish workflow. Promoting packages in the QA and GA NuGet feeds, and deprecating the 6.x packages on nuget.org, are tracked outside DELIVERY-135494.
+
+## Version format
+
+- RC versions look like `7.0.4-rc.1`. The regex is `^\d+\.\d+\.\d+-rc\.\d+$`. `7.0.4-rc.1` is the placeholder used in this manual and in the smoke app template; the workflows substitute the real version.
+- All three packages ship at the same version: `AppsFlyer.Maui`, `AppsFlyer.Maui.Bindings.Android`, and `AppsFlyer.Maui.Bindings.iOS`. The single source is `<Version>` in `Directory.Build.props`.
+- NuGet doesn't allow republishing a version. A failed RC means `rc.N+1`, never a rerun of the same number.
+- The current preview is `7.0.4-preview`. See the [changelog](../CHANGELOG.md).
+
+## Prerequisites
+
+- Write access to the plugin repo on GitHub.
+- Repo secrets set. Ask an admin if one is missing.
+- A tooling tag chosen for the scenario runner (see [Tooling pin](#tooling-pin)).
+- The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). To change a pin, follow [Ship a plugin update](UPDATING.md) before you cut the RC.
+
+### Secrets
+
+Names only. Never paste values into an issue, PR, or log.
+
+| Secret | Used by | Contents |
+| --- | --- | --- |
+| `ENV_FILE` | `RC-E2E`, `RC-SMOKE` | Test-app `.env` contents. Must set `AF_DEV_KEY` and `AF_APPLE_APP_ID` (same keys as `.env.example`) for an AppsFlyer app that launches cleanly on both platforms. |
+| `NUGET_USER` | `RC-PUBLISH`, `RC-RELEASE` | nuget.org **username** (not email, not an API key). Used with [Trusted Publishing](https://andrewlock.net/easily-publishing-nuget-packages-from-github-actions-with-trusted-publishing/) / `NuGet/login@v1` to exchange a GitHub OIDC token for a short-lived push key. |
+| `CI_SLACK_HOOK` | RC / smoke / promote / release notify jobs | Incoming webhook URL for `#mobile_releases`. Same secret **name** as React Native. Posts use the plugin-bot template (`:dotnet:` fence, `<!here>`, checks, install, sources). Dry runs still notify with a `:test_tube: *[DRY RUN]*` prefix; failures always notify. |
+
+Do **not** store a long-lived `NUGET_API_KEY` in GitHub. On nuget.org, create two Trusted Publishing policies (one per push workflow):
+
+| Policy field | RC publish | Production publish |
+| --- | --- | --- |
+| GitHub repository | owner/repo for this plugin | same |
+| Workflow file | `.github/workflows/rc-release.yml` | `.github/workflows/release.yml` |
+| Package owner | the AppsFlyer (or org) account that owns `AppsFlyer.Maui*` | same |
+
+The first successful OIDC login activates each policy from “partially active” to active.
+
+`RC-SMOKE` reads the same `ENV_FILE` as `RC-E2E`, so both stages test the same app configuration. The QA app reuses the shared QA package/bundle id `com.appsflyer.engagement` (same as Flutter/RN/Capacitor under the test DEV_KEY).
+
+### Runner labels
+
+| Stage | Platform | Runner label |
+| --- | --- | --- |
+| `RC-PREP`, `RC-PUBLISH`, `RC-PROMOTE`, `RC-RELEASE` | n/a | `ubuntu-latest` |
+| `RC-E2E`, `RC-SMOKE` | Android | `ubuntu-latest` (emulator via `reactivecircus/android-emulator-runner`) |
+| `RC-E2E`, `RC-SMOKE` | iOS | `macos-15` |
+
+The iOS binding targets `net10.0-ios26.0`, which needs the Xcode 26 platform pack. Confirm the `macos-15` image has a matching Xcode before the first run. All jobs pick the .NET SDK from `global.json`.
+
+### Tooling pin
+
+The scenario runner and plan schemas come from the tooling repo, pinned to a tag so a tooling change can't break an RC mid-flight.
+
+- Pin: `TOOLING_TAG=<tooling-tag>` (a `vX.Y.Z` tag from `appsflyer-mobile-plugin-tooling`). The tooling repo has no tags yet, so this is a placeholder until the first one is cut.
+- `scripts/af-scenario-runner.sh` is a copy of the tooling script at that tag. Don't edit it in place; refresh it from the tooling repo and record the tag in the [changelog](../CHANGELOG.md).
+- Plans: `.af-e2e/test-plan.json` (E2E) and `.af-smoke/rc-test-plan.json` (smoke).
+
+## Stage map
+
+| Stage | What it does | Workflow file | Job or trigger |
+| --- | --- | --- | --- |
+| `RC-PREP` | Validates inputs, cuts the release branch, applies version bumps | `.github/workflows/rc-release.yml` | prepare job, `workflow_dispatch` |
+| `RC-E2E` | Runs the E2E plan on plugin source, Android and iOS | `.github/workflows/rc-release.yml` | Android and iOS E2E jobs, run after `RC-PREP` |
+| `RC-PUBLISH` | Packs and pushes the RC to NuGet (honors `dry_run`) | `.github/workflows/rc-release.yml` | publish job, needs E2E `success` |
+| `RC-SMOKE` | Installs the published RC into the smoke app and runs `SMOKE-001` to `SMOKE-003` | `.github/workflows/rc-smoke.yml` | `workflow_run` after RC release, or `workflow_dispatch` |
+| `RC-PROMOTE` | Verifies smoke, strips `-rc.N` | `.github/workflows/rc-promote.yml` | `pull_request: labeled` |
+| `RC-RELEASE` | Publishes the production build, cuts the GitHub release | `.github/workflows/release.yml` | `pull_request: closed` (merged) |
+
+Job names inside each file can differ from the stage IDs. The table is the mapping; the `rc-release` skill at [`.cursor/skills/rc-release/SKILL.md`](../.cursor/skills/rc-release/SKILL.md) keeps the same map for agents.
+
+## Step 1: trigger the RC workflow
+
+1. Open Actions, pick **RC - Release Candidate** (`rc-release.yml`).
+2. Set **Use workflow from** to the base branch that should become the release tip (usually `development`). Do not dispatch from a `releases/**` branch; the workflow rejects that.
+3. Fill in the only two workflow inputs (see `on.workflow_dispatch.inputs` in the YAML):
+
+   | Input | Example | Notes |
+   | --- | --- | --- |
+   | `version` | `7.0.4-rc.1` | Must match `^\d+\.\d+\.\d+-rc\.\d+$`. |
+   | `dry_run` | `true` (default) | `true`: cut branch, run E2E, pack, open PR, create prerelease tag; skip NuGet push. `false`: also push the three packages to nuget.org. |
+
+4. Click **Run workflow**.
+
+Native SDK pins are whatever the base branch already has in [`native/ios/VERSIONS.md`](../native/ios/VERSIONS.md) and [UPDATING](UPDATING.md#where-the-versions-live). Bump those on the base branch before step 1 if you need new natives.
+
+The release branch freezes at this point (`releases/<major>.x.x/<major>.<minor>.x/<version>`, e.g. `releases/7.x.x/7.0.x/7.0.4-rc.1`). Every later job in this run checks out that branch tip. Fixes pushed to the base branch do not reach the in-flight RC. Push RC fixes to the release branch, then re-dispatch this workflow (or, for smoke-only, `rc-smoke.yml`).
+
+## Step 2: wait for the automated gates
+
+| Check | Stage | Notes |
+| --- | --- | --- |
+| Android E2E | `RC-E2E` | Pre-publish gate. Must be `success`. |
+| iOS E2E | `RC-E2E` | Pre-publish gate. Must be `success`. |
+| `rc-smoke/nuget.org` | `RC-SMOKE` | Appears only after `RC-PUBLISH` succeeds with `dry_run=false`. |
+
+- E2E red: fix the plugin on the release branch and push, then re-dispatch `rc-release.yml` with the same `version` (E2E does not auto-rerun on push). If that version is already on nuget.org, bump to `rc.N+1` instead.
+- Publish fails on a version collision: bump to `rc.N+1` and rerun step 1.
+- `rc-smoke/nuget.org` red: the RC on nuget.org is broken. Bump to `rc.N+1`.
+- `rc-smoke/nuget.org` skipped: the parent run was a dry run, or the RC isn't indexed yet. See [Smoke is skipped](#smoke-is-skipped). `RC-PROMOTE` rejects `skipped`.
+
+## Step 3: review the PR
+
+The RC workflow opens a PR from the release branch to the default branch after publish. Check:
+
+- Version bumps in `Directory.Build.props` and the README status line.
+- Native pins in [`native/ios/VERSIONS.md`](../native/ios/VERSIONS.md) and the Android pins in [UPDATING](UPDATING.md#where-the-versions-live).
+- A `CHANGELOG.md` section for the new version. Move the `Unreleased` entries under it.
+- All gates green on the PR head SHA.
+
+## Step 4: apply the promote label
+
+When everything is green, add the label `pass QA ready for deploy` to the PR. `RC-PROMOTE`:
+
+- Checks that `rc-smoke/nuget.org` is `success` on the PR head SHA. A missing, in-progress, or `skipped` check fails with a PR comment. Fix it and reapply the label.
+- Strips `-rc.N` from every version surface and pushes to the release branch.
+- Updates the PR description to say it's ready to merge.
+
+## Step 5: merge the PR
+
+A human merges. Org rules block bot merges. The merge needs all checks green and a PR approval; if you pushed commits to the release branch yourself, a second maintainer must approve.
+
+`RC-RELEASE` fires on the merge. It pushes the stable packages to NuGet via Trusted Publishing (`NUGET_USER` + OIDC) and creates the GitHub release with notes from `CHANGELOG.md`. Check <https://www.nuget.org/packages/AppsFlyer.Maui> after a few minutes of indexing.
+
+## Dry run
+
+A dry run exercises the pipeline without touching NuGet.
+
+1. Run step 1 with `dry_run=true` and a scratch version such as `99.99.99-rc.1`.
+2. Confirm E2E runs, the publish job skips the NuGet push, the PR opens, and `rc-smoke/nuget.org` posts `skipped`.
+3. Clean up. Delete the release branch, any prerelease tag, and the scratch PR.
+
+`dry_run=true` flows through the whole pipeline: no publish, smoke exits early with `skipped`, and `RC-PROMOTE` has nothing valid to promote.
+
+To check the package contents locally without CI, run `make pack`. It writes three nupkgs to `artifacts/local-feed` and restores `AppsFlyer.Maui` into a throwaway project. See the [release checklist](UPDATING.md#release-checklist).
+
+## Troubleshooting
+
+### E2E is red
+
+- Open the failing run and download the E2E report artifact for the platform.
+- Find the first failed check in the JSON report and read its evidence.
+- Fix the plugin on the release branch and push, then re-dispatch `rc-release.yml` (same `version` if it is not on nuget.org yet).
+
+### Smoke is red
+
+Diagnose before you bump.
+
+- **The RC on nuget.org is broken** (missing native binding, bad package layout, SDK regression): bump to `rc.N+1` and rerun step 1. The old RC stays on NuGet but is superseded.
+- **Only the test harness is broken** (smoke plan, runner script, smoke app, workflow YAML): push the fix to the release branch, then rerun `rc-smoke.yml` with the same RC version and release branch. A fresh `rc-smoke/nuget.org` check posts on the new tip, and you reapply the promote label.
+
+### Smoke is skipped
+
+- Parent run was `dry_run=true`: rerun step 1 with `dry_run=false`.
+- The RC isn't indexed on NuGet yet: wait a few minutes, then run `rc-smoke.yml` manually (`workflow_dispatch`) with the RC version and release branch.
+
+### Rerun smoke only
+
+Dispatch `rc-smoke.yml` with the exact published RC version and the release branch. Use it for flakes. A new check posts on the branch tip.
+
+### Roll back a bad production release
+
+Out of scope. NuGet versions are immutable. Coordinate with engineering leadership; the fix is a new patch version.
+
+## Reference
+
+- [RC release contract](https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/contracts/rc-release-contract.md)
+- [E2E contract](https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/contracts/e2e-test-contract.md)
+- [Smoke contract](https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/contracts/smoke-test-contract.md)
+- [Ship a plugin update](UPDATING.md)
+- [Changelog](../CHANGELOG.md)
+- [README](../README.md)

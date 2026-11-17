@@ -31,8 +31,4 @@
     <PackageReference Include="Xamarin.AndroidX.Annotation" Version="1.10.0.1" />
   </ItemGroup>
 
-  <ItemGroup>
-    <TransformFile Include="Transforms\Metadata.xml" />
-  </ItemGroup>
-
 </Project>

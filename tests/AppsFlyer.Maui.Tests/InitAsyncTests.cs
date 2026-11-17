@@ -5,29 +5,40 @@ using Xunit;
 namespace AppsFlyer.Maui.Tests;
 
 [Collection(PlatformOverrideCollection.Name)]
-public sealed class InitAsyncTests
+public sealed class InitAsyncTests : IDisposable
 {
+    public InitAsyncTests() => RpcBridge.PlatformOverride = "android";
+
+    public void Dispose() => RpcBridge.PlatformOverride = null;
+
     [Fact]
     public async Task Init_is_idempotent()
     {
         var transport = new FakeRpcTransport();
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
 
-        RpcBridge.PlatformOverride = "android";
-        try
-        {
-            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+        await sdk.Init("test-dev-key");
+        var afterFirst = transport.Requests.Count;
+        Assert.Equal(2, afterFirst);
 
-            await sdk.Init("test-dev-key");
-            var afterFirst = transport.Requests.Count;
-            Assert.Equal(2, afterFirst); // setPluginInfo + init (no auto-register)
+        await sdk.Init("test-dev-key");
+        Assert.Equal(afterFirst, transport.Requests.Count);
+    }
 
-            await sdk.Init("test-dev-key");
-            Assert.Equal(afterFirst, transport.Requests.Count);
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+    [Fact]
+    public async Task Init_mismatched_devKey_throws()
+    {
+        var transport = new FakeRpcTransport();
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+        await sdk.Init("first-key");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sdk.Init("other-key"));
+        Assert.Contains("first Init wins", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(2, transport.Requests.Count);
+
+        var exAppId = await Assert.ThrowsAsync<InvalidOperationException>(() => sdk.Init("first-key", "other-app"));
+        Assert.Contains("first Init wins", exAppId.Message, StringComparison.Ordinal);
+        Assert.Equal(2, transport.Requests.Count);
     }
 
     [Fact]
@@ -48,26 +59,17 @@ public sealed class InitAsyncTests
                 return FakeRpcTransport.EchoSuccess(requestJson);
             },
         };
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
 
-        RpcBridge.PlatformOverride = "android";
-        try
-        {
-            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+        var ex = await Assert.ThrowsAsync<AppsFlyerException>(() => sdk.Init("test-dev-key"));
+        Assert.Equal(-32000, ex.Code);
+        Assert.Equal("boom", ex.Message);
 
-            var ex = await Assert.ThrowsAsync<AppsFlyerException>(() => sdk.Init("test-dev-key"));
-            Assert.Equal(-32000, ex.Code);
-            Assert.Equal("boom", ex.Message);
+        await sdk.Init("test-dev-key");
 
-            await sdk.Init("test-dev-key");
-
-            Assert.Equal(
-                ["setPluginInfo", "init", "setPluginInfo", "init"],
-                transport.Requests.Select(r => Field(r, "method")));
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        Assert.Equal(
+            ["setPluginInfo", "init", "setPluginInfo", "init"],
+            transport.Requests.Select(r => Field(r, "method")));
     }
 
     [Fact]
@@ -77,74 +79,49 @@ public sealed class InitAsyncTests
         transport.EnqueueResponse("""{"id":"maui-0","result":{"success":true}}""");
         transport.EnqueueResponse("""{"id":"maui-1","error":{"code":-32000,"message":"boom"}}""");
         var logger = new CapturingLogger();
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+        sdk.Bridge.Logger = logger;
 
-        RpcBridge.PlatformOverride = "android";
-        try
-        {
-            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
-            sdk.Bridge.Logger = logger;
+        await Assert.ThrowsAsync<AppsFlyerException>(() => sdk.Init("secret-dev-key"));
 
-            await Assert.ThrowsAsync<AppsFlyerException>(() => sdk.Init("secret-dev-key"));
-
-            var ids = transport.Requests.ConvertAll(r => Field(r, "id"));
-            var messages = logger.Entries.ConvertAll(e => e.Message);
-            Assert.Equal(2, messages.Count);
-            Assert.Contains($"requestId={ids[0]} ", messages[0], StringComparison.Ordinal);
-            Assert.Contains($"requestId={ids[1]} errorCode=-32000", messages[1], StringComparison.Ordinal);
-            Assert.DoesNotContain(messages, m => m.Contains("secret-dev-key", StringComparison.Ordinal));
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        var ids = transport.Requests.ConvertAll(r => Field(r, "id"));
+        var messages = logger.Entries.ConvertAll(e => e.Message);
+        Assert.Equal(2, messages.Count);
+        Assert.Contains($"requestId={ids[0]} ", messages[0], StringComparison.Ordinal);
+        Assert.Contains($"requestId={ids[1]} errorCode=-32000", messages[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(messages, m => m.Contains("secret-dev-key", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task Init_requires_appId_on_ios()
     {
-        var transport = new FakeRpcTransport();
-
         RpcBridge.PlatformOverride = "ios";
-        try
-        {
-            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sdk.Init("test-dev-key"));
-            Assert.Contains("appId", ex.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Empty(transport.Requests);
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        var transport = new FakeRpcTransport();
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sdk.Init("test-dev-key"));
+        Assert.Contains("appId", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(transport.Requests);
     }
 
     [Fact]
     public async Task Init_precancelled_token_returns_canceled_without_sending_rpcs()
     {
         var transport = new FakeRpcTransport();
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
 
-        RpcBridge.PlatformOverride = "android";
-        try
-        {
-            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
-            using var cts = new CancellationTokenSource();
-            cts.Cancel();
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => sdk.Init("test-dev-key", cancellationToken: cts.Token));
+        Assert.Equal(cts.Token, ex.CancellationToken);
+        Assert.Empty(transport.Requests);
 
-            var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => sdk.Init("test-dev-key", cancellationToken: cts.Token));
-            Assert.Equal(cts.Token, ex.CancellationToken);
-            Assert.Empty(transport.Requests);
+        await sdk.Init("test-dev-key");
 
-            await sdk.Init("test-dev-key");
-
-            Assert.Equal(
-                ["setPluginInfo", "init"],
-                transport.Requests.Select(r => Field(r, "method")));
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        Assert.Equal(
+            ["setPluginInfo", "init"],
+            transport.Requests.Select(r => Field(r, "method")));
     }
 
     [Fact]
@@ -165,35 +142,39 @@ public sealed class InitAsyncTests
                 return await FakeRpcTransport.EchoSuccess(requestJson);
             },
         };
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+        using var cts = new CancellationTokenSource();
 
-        RpcBridge.PlatformOverride = "android";
-        try
-        {
-            var sdk = new AppsFlyerSdk(new RpcBridge(transport));
-            using var cts = new CancellationTokenSource();
+        var first = sdk.Init("test-dev-key", cancellationToken: cts.Token);
+        await initEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
 
-            var first = sdk.Init("test-dev-key", cancellationToken: cts.Token);
-            await initEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            cts.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        var mismatch = await Assert.ThrowsAsync<InvalidOperationException>(() => sdk.Init("other-key"));
+        Assert.Contains("first Init wins", mismatch.Message, StringComparison.Ordinal);
 
-            var second = sdk.Init("test-dev-key");
-            releaseInit.SetResult();
-            await second;
+        var second = sdk.Init("test-dev-key");
+        releaseInit.SetResult();
+        await second;
 
-            Assert.Equal(
-                ["setPluginInfo", "init"],
-                transport.Requests.Select(r => Field(r, "method")));
-        }
-        finally
-        {
-            RpcBridge.PlatformOverride = null;
-        }
+        Assert.Equal(
+            ["setPluginInfo", "init"],
+            transport.Requests.Select(r => Field(r, "method")));
     }
 
-    private static string? Field(string requestJson, string name)
+    [Fact]
+    public async Task Init_through_AndroidRpcExecutor_sends_setPluginInfo_then_init()
     {
-        using var doc = JsonDocument.Parse(requestJson);
-        return doc.RootElement.GetProperty(name).GetString();
+        var executor = new AndroidRpcExecutor();
+        var inner = new FakeRpcTransport();
+        var outer = new FakeRpcTransport { DefaultHandler = (req, ct) => executor.ExecuteAsync(req, inner.ExecuteAsync, ct) };
+        var sdk = new AppsFlyerSdk(new RpcBridge(outer));
+
+        await sdk.Init("test-dev-key").WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(["setPluginInfo", "init"], inner.Requests.Select(r => Field(r, "method")));
     }
+
+    private static string? Field(string requestJson, string name) =>
+        JsonElement.Parse(requestJson).GetProperty(name).GetString();
 }

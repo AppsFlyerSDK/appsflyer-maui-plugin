@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.LifecycleEvents;
 
@@ -9,18 +8,13 @@ namespace AppsFlyer.Maui;
 public static class MauiAppBuilderExtensions
 {
     /// <summary>
-    /// Registers <see cref="AppsFlyerSdk.Default"/> in DI, wires the main-thread event dispatcher,
-    /// and attaches platform lifecycle RPCs. Does not init or start the SDK — call those from app code.
+    /// Registers <see cref="AppsFlyerSdk.Default"/> in DI and attaches platform lifecycle RPCs.
+    /// Does not init or start the SDK — call those from app code.
+    /// C# SDK events stay on the native callback thread (not the UI thread).
     /// </summary>
-    /// <param name="builder">MAUI app builder.</param>
     public static MauiAppBuilder UseAppsFlyer(this MauiAppBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        static void DispatchMain(Action action) => MainThread.BeginInvokeOnMainThread(action);
-
-        // Set on Default early so lifecycle hooks can call it before first DI resolve.
-        AppsFlyerSdk.Default.MainThreadDispatcher = DispatchMain;
 
         builder.Services.AddSingleton<IMauiInitializeService, LoggerInitializer>();
         builder.Services.AddSingleton(_ => AppsFlyerSdk.Default);
@@ -32,18 +26,17 @@ public static class MauiAppBuilderExtensions
             {
                 android.OnCreate((activity, savedInstanceState) =>
                 {
+                    // Cold-start only; process-restore (non-null savedInstanceState) skips collect by design.
                     if (savedInstanceState is null && IsLauncherActivity(activity))
-                    {
                         _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
-                    }
                 });
                 android.OnNewIntent((activity, intent) =>
                 {
-                    if (intent is not null)
-                    {
-                        activity.Intent = intent;
-                        _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
-                    }
+                    if (intent is null)
+                        return;
+
+                    activity.Intent = intent;
+                    _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
                 });
             });
 #elif IOS
@@ -51,11 +44,10 @@ public static class MauiAppBuilderExtensions
             {
                 static bool ForwardUrl(string? url, IReadOnlyDictionary<string, object?>? options = null)
                 {
-                    if (!string.IsNullOrEmpty(url))
-                    {
-                        _ = SafeLifecycle(() => AppsFlyerSdk.Default.iOS.HandleOpenUrl(url, options));
-                    }
+                    if (string.IsNullOrEmpty(url))
+                        return false;
 
+                    _ = SafeLifecycle(() => AppsFlyerSdk.Default.iOS.HandleOpenUrl(url, options));
                     return false;
                 }
 
@@ -136,7 +128,7 @@ public static class MauiAppBuilderExtensions
         var launcher = activity.PackageName is { } package
             ? activity.PackageManager?.GetLaunchIntentForPackage(package)?.Component?.ClassName
             : null;
-        return launcher is not null && launcher == activity.ComponentName?.ClassName;
+        return launcher is not null && activity.ComponentName?.ClassName is { } activityClass && launcher == activityClass;
     }
 #endif
 
@@ -177,21 +169,13 @@ public static class MauiAppBuilderExtensions
         _ => value.ToString(),
     };
 
-    private static object ConvertNumber(Foundation.NSNumber num)
+    private static object ConvertNumber(Foundation.NSNumber num) => num.ObjCType switch
     {
-        if (num.Handle == Foundation.NSNumber.FromBoolean(true).Handle)
-            return true;
-        if (num.Handle == Foundation.NSNumber.FromBoolean(false).Handle)
-            return false;
-
-        return num.ObjCType switch
-        {
-            "B" => num.BoolValue,
-            "f" or "d" => num.DoubleValue,
-            "Q" => num.UInt64Value,
-            _ => num.Int64Value,
-        };
-    }
+        "c" or "B" or "bool" => num.BoolValue,
+        "f" or "d" => num.DoubleValue,
+        "Q" => num.UInt64Value,
+        _ => num.Int64Value,
+    };
 #endif
 
     private sealed class LoggerInitializer : IMauiInitializeService

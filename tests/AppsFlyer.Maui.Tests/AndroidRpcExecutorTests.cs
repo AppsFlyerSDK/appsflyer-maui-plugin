@@ -19,8 +19,7 @@ public sealed class AndroidRpcExecutorTests
 
         async Task<string> Invoke(string json, CancellationToken ct)
         {
-            using var doc = JsonDocument.Parse(json);
-            var method = doc.RootElement.GetProperty("method").GetString()!;
+            var method = JsonElement.Parse(json).GetProperty("method").GetString()!;
             if (method == "slow")
             {
                 slowStarted.TrySetResult();
@@ -153,5 +152,33 @@ public sealed class AndroidRpcExecutorTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(Timeout));
         Assert.True(cancelled.IsCanceled);
         Assert.Equal("ok", await next.WaitAsync(Timeout));
+    }
+
+    [Fact]
+    public async Task Cancel_during_invoke_WaitAsync_releases_gate_for_next_call()
+    {
+        var executor = new AndroidRpcExecutor();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var hang = new ManualResetEventSlim();
+        using var cts = new CancellationTokenSource();
+
+        var first = executor.ExecuteAsync(
+            "1",
+            (_, ct) => Task.Run(() =>
+            {
+                started.TrySetResult();
+                hang.Wait();
+                return "late";
+            }, CancellationToken.None).WaitAsync(ct),
+            cts.Token);
+
+        await started.Task.WaitAsync(Timeout);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Timeout));
+
+        var second = executor.ExecuteAsync("2", (_, _) => Task.FromResult("ok"), CancellationToken.None);
+        Assert.Equal("ok", await second.WaitAsync(Timeout));
+
+        hang.Set();
     }
 }

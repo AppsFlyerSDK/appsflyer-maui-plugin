@@ -34,7 +34,7 @@ At runtime, `RpcBridge.InvokeAsync` (in `src/AppsFlyer.Maui/Rpc/RpcBridge.cs`) l
 - **.NET SDK.** `global.json` pins `10.0.403` (`rollForward: latestFeature`, `allowPrerelease: true`). The Makefile forces `DOTNET_ROOT=$HOME/.dotnet` when `~/.dotnet/dotnet` exists, because the system install at `/usr/local/share/dotnet` often has SDK 9 only. When you run `dotnet` by hand, put `~/.dotnet` first: `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH`.
 - **Xcode.** The iOS TFM is `net10.0-ios26.0`, pinned to match Xcode 26.0.1 (comment in `src/AppsFlyer.Maui.Bindings.iOS/AppsFlyer.Maui.Bindings.iOS.csproj`).
 - **Android.** `ANDROID_HOME` defaults to `~/Library/Android/sdk`. `make run-android` boots the AVD `Medium_Phone_API_36.1` unless you pass `AVD=<name>`.
-- **Credentials.** Copy `.env.example` to `.env` and set `AF_DEV_KEY` and `AF_APPLE_APP_ID`. The sample build fails without them. Add `GH_TOKEN=` yourself if you need `make update-schema`; `.env.example` doesn't list it.
+- **Credentials.** Copy `.env.example` to `.env` and set `AF_DEV_KEY` and `AF_APPLE_APP_ID`. The sample build fails without them. For `make update-schema`, uncomment and set the `# GH_TOKEN=` entry from `.env.example` (or use `gh auth login`).
 - **Make targets.** Run `make help` to list them. `make test` runs the Android shim JVM tests, then the C# tests with coverlet coverage (results under `tests/AppsFlyer.Maui.Tests/TestResults`). For the C# tests alone, run `dotnet test tests/AppsFlyer.Maui.Tests`. `make build CONFIGURATION=Release` builds the solution in Release. `make smoke-android` and `make smoke-ios` run the sample app on a device and fail unless it reaches init, `GetSdkVersion`, and one SDK event (see "Run the device smoke tests").
 
 ## Update the Android native SDK
@@ -88,7 +88,7 @@ Keep the iOS minimum at 15.0. `SupportedOSPlatformVersion` is 15.0 in the iOS bi
 
 ### Pull and regenerate
 
-`make update-schema` runs `tools/RpcCodegen/update-schema.sh`, which downloads the schema from the private repo `appsflyerrnd/appsflyer-plugins-rpc-schema` through the GitHub Contents API, so it needs `GH_TOKEN` (or `GITHUB_TOKEN`) in `.env` or your shell. It writes `schema/appsflyer-plugins-rpc-schema.json`; the next build runs the codegen, then run `make test`. You can override `SCHEMA_REF` (default `main`), `SCHEMA_REPO`, and `SCHEMA_PATH` (default `appsflyer-plugins-rpc-schema.json`, the file's path inside that repo). Set `SCHEMA_REF` to a tag or commit when you want a reproducible pull, because `main` moves.
+`make update-schema` runs `tools/RpcCodegen/update-schema.sh`, which downloads the schema from the private repo `appsflyerrnd/appsflyer-plugins-rpc-schema` through `gh api` (`gh auth login`, or `GH_TOKEN` / `GITHUB_TOKEN` in `.env` or your shell). It writes `schema/appsflyer-plugins-rpc-schema.json`; the next build runs the codegen, then run `make test`. Set `SCHEMA_REF` (default `main`) to a tag or commit when you want a reproducible pull, because `main` moves.
 
 You don't need the script to regenerate. The `RunRpcCodegen` target in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` checks incremental `Inputs`/`Outputs` before compile and runs `tools/RpcCodegen` when inputs change (skipping design-time builds and `SkipRpcCodegen=true`, which `AFCiNet10=true` CI builds set), so editing the schema file and building is enough.
 
@@ -138,7 +138,7 @@ Two test classes guard this:
 - `FacadeCoverageTests` fails if an `ExposedRpcMethods` target such as `AppsFlyerSdk.UpdateUninstallToken` has no matching method. A `HandExposed` entry without its method fails here.
 - `RpcCodegenTests` runs the generator against a temp copy of the schema. It covers how a new entry is generated, schema input that must fail the build, and the pinned output for the real schema. `ExclusionListsHold` fails if a schema method is in neither `ExposedRpcMethods` nor `NotExposedRpcMethods`, or if `RpcMap` doesn't hold exactly the schema's methods.
 
-Also add the method to `docs/MAUI_API.md` and bump `RealMethodCount` in `RpcCodegenHarness.cs`. Signature drift is caught by `OutputMatchesCommittedGeneratedFilesByteForByte` (see "A parameter or signature change on an existing method").
+Also add the method to `docs/MAUI_API.md` and bump `ExpectedMethodCount` in `tools/RpcCodegen/Program.cs`. Signature drift is caught by `OutputMatchesCommittedGeneratedFilesByteForByte` (see "A parameter or signature change on an existing method").
 
 ### A wire name or mapping change
 
@@ -183,7 +183,7 @@ The codegen ignores `callbackMappings` and `events`. `RpcBridge.HandleNativeEven
 
 - A `case` per native name in `HandleNativeEventJson` and an `Action<T>` property on `RpcBridge`.
 - An event args class next to the others in `src/AppsFlyer.Maui/Models.cs`.
-- A `ReplayEvent<T>` field, a public `event` with `add`/`remove` accessors on `AppsFlyerSdk` (copy `SessionReady`), and a line in `WireEvents()`. `ReplayEvent` keeps the last payload that fired with no subscriber and replays it once to the first subscriber, so apps that subscribe after `Init` don't miss conversion data. Add a replay case to `EventPipelineTests`.
+- A `ReplayEvent<T>` field, a public `event` with `add`/`remove` accessors on `AppsFlyerSdk` (copy `SessionReady`), and an `_bridge.<Action>` assignment in the `AppsFlyerSdk` constructor (same pattern as `_bridge.SessionReady = ...`). `ReplayEvent` keeps the last payload that fired with no subscriber and replays it once to the first subscriber, so apps that subscribe after `Init` don't miss conversion data. Add a replay case to `EventPipelineTests`.
 - A `Register*Listener` facade if the schema adds a register method. Codegen emits parameterless `register*Listener` facades into `AppsFlyerSdk.Rpc.g.cs` automatically; add an entry to `HandExposed` only when the signature needs custom types.
 - A case in `tests/AppsFlyer.Maui.Tests/EventPipelineTests.cs` and an entry under "C# events" in `docs/MAUI_API.md`.
 
@@ -204,7 +204,7 @@ AF_SMOKE step=event ok name=SessionReady
 AF_SMOKE RESULT=PASS
 ```
 
-The event step passes on the first of `SessionReady`, `ConversionDataReceived`, or `ConversionDataFailed`. Any exception, or an empty `GetSdkVersion`, logs `AF_SMOKE RESULT=FAIL reason=<type>: <message>`. If no event arrives within 90 seconds, the app logs `RESULT=FAIL reason=timeout after 90s`. The target waits up to `SMOKE_TIMEOUT` seconds (default 180) for a `RESULT` line, prints only the `AF_SMOKE` lines, and exits non-zero unless it saw `RESULT=PASS`. The full log is in `artifacts/smoke/android.log` or `artifacts/smoke/ios.log` (plus `artifacts/smoke/ios-stderr.log` for iOS stderr).
+The event step passes on the first of `SessionReady`, `ConversionDataReceived`, or `ConversionDataFailed`. Any exception, or an empty `GetSdkVersion` or `GetAppsFlyerUID`, logs `AF_SMOKE RESULT=FAIL reason=<type>: <message>`. If no event arrives within 90 seconds, the app logs `RESULT=FAIL reason=timeout after 90s`. The target waits up to `SMOKE_TIMEOUT` seconds (default 180) for a `RESULT` line, prints only the `AF_SMOKE` lines, and exits non-zero unless it saw `RESULT=PASS`. The smoke log is written to `artifacts/smoke/android.log` or `artifacts/smoke/ios.log` (iOS stdout stays in `artifacts/smoke/ios-stdout.log`).
 
 Smoke mode is switched on differently per platform. iOS gets `AF_SMOKE=1` from `SIMCTL_CHILD_AF_SMOKE=1 xcrun simctl launch`. Android has no launch environment, so the target passes `--es af_smoke 1` and `Platforms/Android/MainActivity.cs` sets `TestAppRunner.SmokeMode` before `base.OnCreate`. A normal launch never logs `AF_SMOKE` lines.
 
@@ -237,7 +237,7 @@ At runtime `Init` calls `setPluginInfo` with `plugin = "xamarin"` and `pluginVer
 ## Gotchas
 
 - **The pinned SDK lives in `~/.dotnet`.** The Makefile prefers it over `DOTNET_ROOT`. The `RunRpcCodegen` target runs the codegen with the same `dotnet` that runs the build (`DOTNET_HOST_PATH`), so build through `make` or with `~/.dotnet` first on `PATH`.
-- **The schema repo is private.** Without `GH_TOKEN` the script fails with "Failed to download schema".
+- **The schema repo is private.** The script fails with "Failed to download schema" only when neither `gh auth` nor `GH_TOKEN`/`GITHUB_TOKEN` is available.
 - **Generated files stay committed and regenerate incrementally.** `RunRpcCodegen` runs when schema or codegen inputs change (writing only changed files in `Generated/`) and skips execution when `AFCiNet10=true` sets `SkipRpcCodegen=true` (or during design-time builds). When codegen runs, a failure such as a method-count mismatch breaks every build that touches `AppsFlyer.Maui`, including the sample.
 - **The library is trim and AOT checked.** `IsAotCompatible` is on and warnings are errors, so reflection-based `JsonSerializer` calls (anonymous objects, `SerializeToElement(value, value.GetType())`) fail the build with IL2026/IL3050. Build parameters with `RpcJson`. It turns values into JSON without reflection, maps NaN and Infinity to 0, and sends enums and unknown objects as their invariant string. `_MauiDoNotConfigureTrimAnalyzer` in the csproj stops MAUI from turning the analyzer off. It's an internal MAUI property, so after a MAUI upgrade confirm `EnableTrimAnalyzer` is `true` and `SuppressTrimAnalysisWarnings` is `false`: `dotnet msbuild src/AppsFlyer.Maui/AppsFlyer.Maui.csproj -getProperty:EnableTrimAnalyzer -getProperty:SuppressTrimAnalysisWarnings -p:TargetFramework=net10.0-ios26.0 -p:Configuration=Release`. A clean build alone won't tell you, because a disabled analyzer reports nothing.
 - **`NotExposedRpcMethods.cs` is the single source for intentional gaps.** `tools/RpcCodegen/RpcCodegen.csproj` compiles `src/AppsFlyer.Maui/NotExposedRpcMethods.cs` as a linked file so codegen and `RpcCodegenTests` share `NotExposedRpcMethods.All` directly.

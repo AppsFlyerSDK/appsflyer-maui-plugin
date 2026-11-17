@@ -35,11 +35,9 @@ internal sealed class FakeRpcTransport : IRpcTransport
         return EchoSuccess(requestJson);
     }
 
-    /// <summary>Success envelope carrying the request's id and, when given, <paramref name="dataJson"/> as <c>data</c>.</summary>
     public static Task<string> EchoSuccess(string requestJson, string? dataJson = null)
     {
-        using var doc = JsonDocument.Parse(requestJson);
-        var id = doc.RootElement.GetProperty("id").GetString();
+        var id = JsonElement.Parse(requestJson).GetProperty("id").GetString();
         var data = dataJson is null ? "" : $@",""data"":{dataJson}";
         return Task.FromResult($@"{{""id"":""{id}"",""result"":{{""success"":true{data}}}}}");
     }

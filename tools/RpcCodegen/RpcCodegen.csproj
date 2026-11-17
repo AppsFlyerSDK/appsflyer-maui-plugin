@@ -10,6 +10,8 @@
   <ItemGroup>
     <Compile Include="..\..\src\AppsFlyer.Maui\NotExposedRpcMethods.cs" Link="NotExposedRpcMethods.cs" />
     <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
+    <PackageReference Include="Roslynator.Analyzers" Version="5.0.1" PrivateAssets="all" />
+    <PackageReference Include="Roslynator.Formatting.Analyzers" Version="5.0.1" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>

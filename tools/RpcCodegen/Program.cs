@@ -160,15 +160,13 @@ internal static class Program
         var required = m.PublicApi.GetProperty("parameters").TryGetProperty("required", out var req)
             ? req.EnumerateArray().Select(r => r.GetString()).ToHashSet()
             : [];
-        var list = PublicProperties(m.PublicApi, m.Name)
+        // C# needs optional parameters last; OrderBy is stable, so schema order holds otherwise.
+        return PublicProperties(m.PublicApi, m.Name)
             .Select(p => (
                 p.Name,
                 ParamOverrides.GetValueOrDefault($"{m.Name}.{p.Name}")
                     ?? Declare(p.Name, p.Value, required.Contains(p.Name), $"{m.Name}: param '{p.Name}'")))
-            .ToList();
-
-        // C# needs optional parameters last; OrderBy is stable, so schema order holds otherwise.
-        return [.. list.OrderBy(p => p.Item2.Contains(" = ", StringComparison.Ordinal))];
+            .OrderBy(p => p.Item2.Contains(" = ", StringComparison.Ordinal)).ToList();
     }
 
     private static IEnumerable<JsonProperty> PublicProperties(JsonElement publicApi, string name) =>
@@ -297,19 +295,16 @@ internal static class Program
     }
 
     // rpc.<platform>: null (or absent) is the schema's "unsupported" marker; anything else must name a wire method.
-    private static PlatformModel? ParsePlatform(JsonElement rpc, string platform, string name)
-    {
-        if (!rpc.TryGetProperty(platform, out var plat) || plat.ValueKind == JsonValueKind.Null)
-            return null;
-
-        return new PlatformModel(RequiredString(plat, "method", $"{name}: rpc.{platform}"));
-    }
+    private static string? ParsePlatform(JsonElement rpc, string platform, string name) =>
+        !rpc.TryGetProperty(platform, out var plat) || plat.ValueKind == JsonValueKind.Null
+            ? null
+            : RequiredString(plat, "method", $"{name}: rpc.{platform}");
 
     private static IReadOnlyDictionary<string, MappingSpecModel> ParseMappings(
         JsonElement method,
         string platform,
         string name,
-        PlatformModel? rpc,
+        string? rpc,
         IReadOnlySet<string> publicParams)
     {
         var result = new Dictionary<string, MappingSpecModel>(StringComparer.Ordinal);
@@ -391,9 +386,9 @@ internal static class Program
 
         """;
 
-    private static string Platform(PlatformModel? plat, IReadOnlyDictionary<string, MappingSpecModel> maps)
+    private static string Platform(string? wireName, IReadOnlyDictionary<string, MappingSpecModel> maps)
     {
-        if (plat is null)
+        if (wireName is null)
             return "null";
 
         // ApplyMappings only copies mapped keys — EmptyMaps (pass-through) is safe only
@@ -402,7 +397,7 @@ internal static class Program
         var mapsExpr = maps.Count == 0
             ? "EmptyMaps"
             : Dict("MappingSpec", maps, Spec);
-        return $"new PlatformRpc({Lit(plat.WireName)}, {mapsExpr})";
+        return $"new PlatformRpc({Lit(wireName)}, {mapsExpr})";
     }
 
     private static string Spec(MappingSpecModel spec) =>
@@ -417,8 +412,6 @@ internal static class Program
 
     private static string Lit(string s) => $"\"{s.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
 
-    private sealed record PlatformModel(string WireName);
-
     private sealed record MappingSpecModel(
         string From,
         string? Path,
@@ -427,8 +420,8 @@ internal static class Program
 
     private sealed record MethodModel(
         string Name,
-        PlatformModel? Android,
-        PlatformModel? Ios,
+        string? Android,
+        string? Ios,
         IReadOnlyDictionary<string, MappingSpecModel> AndroidMappings,
         IReadOnlyDictionary<string, MappingSpecModel> IosMappings,
         JsonElement PublicApi);

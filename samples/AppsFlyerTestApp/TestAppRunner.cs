@@ -47,8 +47,7 @@ internal static class TestAppRunner
 
             void OnConversion(object? _, ConversionDataEventArgs e)
             {
-                var payload = string.Join(", ", e.Data.Select(kv => $"{kv.Key}={kv.Value}"));
-                Log($"conversion data → {payload}");
+                Log($"conversion data keys={e.Data.Count}");
                 firstEvent.TrySetResult(nameof(AppsFlyerSdk.ConversionDataReceived));
                 conversionSeen.TrySetResult();
             }
@@ -90,22 +89,21 @@ internal static class TestAppRunner
 
             try
             {
-                // Deep-link before Init (RN). Conversion/session listeners after Init completes —
-                // iOS native throws if registerSessionReadyListener runs before keys are set.
+                // Deep-link before Init. Conversion/session listeners after Init (iOS throws if earlier).
                 await sdk.RegisterDeepLinkListener().ConfigureAwait(false);
                 Log("RegisterDeepLinkListener ok");
 
-                // Same DevKey as Xamarin Android/iOS samples; Apple App ID only on iOS.
+                var devKey = ResolveDevKey();
 #if IOS
-                await sdk.Init(SampleEnv.DevKey, SampleEnv.AppleAppId).ConfigureAwait(true);
+                await sdk.Init(devKey, ResolveAppleAppId()).ConfigureAwait(true);
 #else
-                await sdk.Init(SampleEnv.DevKey).ConfigureAwait(true);
+                await sdk.Init(devKey).ConfigureAwait(true);
 #endif
                 Log("Init ok");
                 Smoke("step=init ok");
 
-                await sdk.SetDebug(true).ConfigureAwait(false);
-                // Shop / RN-demo parity: invite base, currency, CUID before Start.
+                if (!SmokeMode || Environment.GetEnvironmentVariable("AF_SMOKE_DEBUG") == "1")
+                    await sdk.SetDebug(true).ConfigureAwait(false);
                 await sdk.SetAppInviteOneLink(ShopInviteOneLinkId).ConfigureAwait(false);
                 await sdk.SetCurrencyCode("USD").ConfigureAwait(false);
                 await sdk.SetCustomerUserId("maui-shop-demo-user").ConfigureAwait(false);
@@ -131,6 +129,7 @@ internal static class TestAppRunner
                 {
                     await started.Task.ConfigureAwait(false);
                 }
+                Smoke("step=start ok");
 
                 var version = await sdk.GetSdkVersion().ConfigureAwait(false);
                 Log($"GetSdkVersion → {version}");
@@ -139,9 +138,11 @@ internal static class TestAppRunner
                 Smoke($"step=sdkVersion ok value={version}");
 
                 var uid = await sdk.GetAppsFlyerUID().ConfigureAwait(false);
-                Log($"GetAppsFlyerUID → {uid}");
+                Log("uid ok");
+                if (SmokeMode && string.IsNullOrWhiteSpace(uid))
+                    throw new InvalidOperationException("GetAppsFlyerUID returned empty");
+                Smoke("step=uid ok");
 
-                // Same demo ad-revenue ping RN fires after start.
                 await sdk.LogAdRevenue(
                         monetizationNetwork: "AF-AdNetwork",
                         mediationNetwork: "directMonetizationNetwork",
@@ -154,12 +155,14 @@ internal static class TestAppRunner
                         })
                     .ConfigureAwait(false);
                 Log("LogAdRevenue ok");
+                Smoke("step=logAdRevenue ok");
 
                 await sdk.LogEvent(
                         "af_maui_acceptance",
                         new Dictionary<string, object?> { ["af_source"] = "acceptance" })
                     .ConfigureAwait(false);
                 Log("LogEvent ok");
+                Smoke("step=logEvent ok");
 
                 var conversionDone = await Task.WhenAny(conversionSeen.Task, Task.Delay(TimeSpan.FromSeconds(20)))
                     .ConfigureAwait(false);
@@ -168,7 +171,6 @@ internal static class TestAppRunner
 
                 if (SmokeMode)
                 {
-                    // No event yet: keep waiting; the SmokeTimeout watchdog reports FAIL.
                     var eventName = await firstEvent.Task.ConfigureAwait(false);
                     Smoke($"step=event ok name={eventName}");
                     SmokeResult("PASS");
@@ -215,6 +217,15 @@ internal static class TestAppRunner
         await sdk.Start().WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
     }
 
+    // AF_* env for smoke/CI; SampleEnv for local UI / Android adb.
+    static string ResolveDevKey() =>
+        Environment.GetEnvironmentVariable("AF_DEV_KEY") is { Length: > 0 } key ? key : SampleEnv.DevKey;
+
+#if IOS
+    static string ResolveAppleAppId() =>
+        Environment.GetEnvironmentVariable("AF_APPLE_APP_ID") is { Length: > 0 } id ? id : SampleEnv.AppleAppId;
+#endif
+
     static void Smoke(string message)
     {
         if (SmokeMode)
@@ -229,6 +240,9 @@ internal static class TestAppRunner
 
     static void Log(string message)
     {
+        if (SmokeMode && !message.StartsWith("AF_SMOKE", StringComparison.Ordinal))
+            return;
+
         var line = $"[testapp] {message}";
         Console.WriteLine(line);
 #if ANDROID

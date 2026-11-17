@@ -13,7 +13,7 @@ namespace AppsFlyer.Maui.Tests;
 /// </summary>
 public sealed class RpcCodegenTests
 {
-    private const int Count = RpcCodegenHarness.RealMethodCount;
+    private const int Count = Program.ExpectedMethodCount;
     private const string NewName = "setAttributionWindow";
     private const string Sdk = "AppsFlyerSdk.Rpc.g.cs";
     private const string Android = "AndroidApi.Rpc.g.cs";
@@ -30,14 +30,14 @@ public sealed class RpcCodegenTests
         var baseline = h.Run(Count);
         Assert.Equal(GeneratedFiles, baseline.Keys.Order(StringComparer.Ordinal));
 
-        AssertSameFiles(baseline, h.Run(Count));
+        Assert.Equal(baseline, h.Run(Count));
 
         Reorder(h, methods => methods.AsEnumerable().Reverse());
-        AssertSameFiles(baseline, h.Run(Count));
+        Assert.Equal(baseline, h.Run(Count));
 
         var rng = new Random(42);
         Reorder(h, methods => methods.OrderBy(_ => rng.Next()));
-        AssertSameFiles(baseline, h.Run(Count));
+        Assert.Equal(baseline, h.Run(Count));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class RpcCodegenTests
     {
         using var h = new RpcCodegenHarness();
         var facades = Facades(h.Run(Count));
-        var schemaNames = h.Methods.Select(Name).ToHashSet(StringComparer.Ordinal);
+        var schemaNames = h.Methods.Select(m => (string)m!["name"]!).ToHashSet(StringComparer.Ordinal);
         var generatedRpc = facades.Select(f => f.Rpc).ToHashSet(StringComparer.Ordinal);
 
         Assert.Equal(facades.Count, generatedRpc.Count);
@@ -113,11 +113,12 @@ public sealed class RpcCodegenTests
             iosWire: iosWire));
 
         Assert.Contains(
-            Block(
-                "    public Task SetWidgetChannel(string channel, CancellationToken cancellationToken = default)",
-                "    {",
-                """        return _bridge.InvokeAsync("setWidgetChannel", RpcJson.Object(("channel", channel)), cancellationToken);""",
-                "    }"),
+            """
+                public Task SetWidgetChannel(string channel, CancellationToken cancellationToken = default)
+                {
+                    return _bridge.InvokeAsync("setWidgetChannel", RpcJson.Object(("channel", channel)), cancellationToken);
+                }
+            """.ReplaceLineEndings(),
             files[file]);
         foreach (var other in FacadeFiles.Where(f => f != file))
             Assert.DoesNotContain("SetWidgetChannel(", files[other]);
@@ -381,13 +382,15 @@ public sealed class RpcCodegenTests
     [Fact]
     public void InvalidJson_ThrowsJsonException()
     {
-        Assert.ThrowsAny<JsonException>(() => RpcCodegenHarness.RunEphemeral("""{"schemaVersion":"1.0.0","methods":["""));
+        using var h = new RpcCodegenHarness();
+        Assert.ThrowsAny<JsonException>(() => h.RunRaw("""{"schemaVersion":"1.0.0","methods":["""));
     }
 
     [Fact]
     public void SchemaFileMissing_ThrowsFileNotFound()
     {
-        Assert.Throws<FileNotFoundException>(() => RpcCodegenHarness.RunEphemeral(schemaJson: null));
+        using var h = new RpcCodegenHarness();
+        Assert.Throws<FileNotFoundException>(() => h.RunRaw(schemaJson: null));
     }
 
     [Theory]
@@ -467,21 +470,12 @@ public sealed class RpcCodegenTests
     private static string Params(string properties, string required) =>
         $$"""{"type":"object","properties":{{properties}},"required":{{required}}}""";
 
-    private static string Block(params string[] lines) => string.Join(Environment.NewLine, lines);
-
     private static string[] Lines(string content) => content.Split(Environment.NewLine);
 
     private static void AssertHeader(IReadOnlyDictionary<string, string> files, string version)
     {
         Assert.Equal(GeneratedFiles, files.Keys.Order(StringComparer.Ordinal));
         Assert.All(files.Values, content => Assert.Equal($"// schemaVersion {version}", Lines(content)[1]));
-    }
-
-    private static void AssertSameFiles(IReadOnlyDictionary<string, string> expected, IReadOnlyDictionary<string, string> actual)
-    {
-        Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), actual.Keys.Order(StringComparer.Ordinal));
-        foreach (var (file, content) in expected)
-            Assert.Equal(content, actual[file]);
     }
 
     private static void Reorder(RpcCodegenHarness h, Func<List<JsonNode?>, IEnumerable<JsonNode?>> order)
@@ -511,6 +505,4 @@ public sealed class RpcCodegenTests
 
         return facades;
     }
-
-    private static string Name(JsonNode? method) => (string)method!["name"]!;
 }

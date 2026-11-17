@@ -5,9 +5,6 @@ namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp;
 public partial class CartPage : ContentPage
 {
     readonly CartStore _cart = CartStore.Instance;
-    IReadOnlyList<CartGroup>? _summaryGroups;
-    double _summaryTotal;
-    int _summaryCount;
     bool _showingSummary;
 
     public CartPage()
@@ -56,65 +53,24 @@ public partial class CartPage : ContentPage
 
     void OnCheckoutClicked(object? sender, EventArgs e)
     {
-        _summaryGroups = _cart.Grouped();
-        _summaryTotal = _cart.Total;
-        _summaryCount = _cart.Count;
+        var groups = _cart.Grouped();
+        var total = _cart.Total;
+        var count = _cart.Count;
 
         ShopAnalytics.Log(ShopAnalytics.Checkout, new Dictionary<string, object?>
         {
-            ["af_revenue"] = _summaryTotal,
+            ["af_revenue"] = total,
             ["af_currency"] = "USD",
-            ["af_quantity"] = _summaryCount,
-            ["cart_size"] = _summaryCount,
+            ["af_quantity"] = count,
+            ["cart_size"] = count,
         });
 
         _cart.Clear();
-        ShowPurchaseSummary();
-    }
-
-    void ShowPurchaseSummary()
-    {
         _showingSummary = true;
-        PurchaseLines.Children.Clear();
-        if (_summaryGroups is not null)
-        {
-            foreach (var g in _summaryGroups)
-            {
-                var name = new Label
-                {
-                    Text = g.NameLabel,
-                    FontSize = 15,
-                    TextColor = Color.FromArgb("#333333"),
-                    LineBreakMode = LineBreakMode.TailTruncation,
-                    MaxLines = 1,
-                };
-                var price = new Label
-                {
-                    Text = g.PriceLabel,
-                    FontSize = 15,
-                    FontAttributes = FontAttributes.Bold,
-                    TextColor = Color.FromArgb("#333333"),
-                };
-                var row = new Grid
-                {
-                    ColumnDefinitions = new ColumnDefinitionCollection
-                    {
-                        new(GridLength.Star),
-                        new(GridLength.Auto),
-                    },
-                    Padding = new Thickness(0, 6),
-                };
-                row.Add(name, 0);
-                row.Add(price, 1);
-                PurchaseLines.Children.Add(row);
-            }
-        }
-
-        PurchaseSubLabel.Text =
-            $"{_summaryCount} item{(_summaryCount == 1 ? "" : "s")} purchased";
-        PurchaseTotalLabel.Text = $"{Product.FormatPrice(_summaryTotal)} USD";
+        BindableLayout.SetItemsSource(PurchaseLines, groups);
+        PurchaseSubLabel.Text = $"{count} item{(count == 1 ? "" : "s")} purchased";
+        PurchaseTotalLabel.Text = $"{Product.FormatPrice(total)} USD";
         PurchaseOverlay.IsVisible = true;
-        Refresh();
     }
 
     async void OnShareClicked(object? sender, EventArgs e)

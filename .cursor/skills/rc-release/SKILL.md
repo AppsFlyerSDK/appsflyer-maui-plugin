@@ -1,0 +1,85 @@
+---
+name: rc-release
+description: Describes how the RC release pipeline works for the AppsFlyer MAUI plugin and maps each stage to its workflow file. Use when inspecting, triggering, or debugging the rc-release, rc-smoke, rc-promote, or release workflows; not for day-to-day development.
+globs: .github/workflows/rc-release.yml,.github/workflows/rc-smoke.yml,.github/workflows/rc-promote.yml,.github/workflows/release.yml,.af-e2e/**,.af-smoke/rc-test-plan.json,scripts/af-scenario-runner.sh
+---
+
+# RC release pipeline: AppsFlyer MAUI plugin
+
+Use this skill when:
+
+- You're editing any of the four release workflows (`rc-release.yml`, `rc-smoke.yml`, `rc-promote.yml`, `release.yml`).
+- You're debugging a red RC gate or a missing `rc-smoke/nuget.org` check-run.
+- You're about to trigger an RC and want to confirm the inputs.
+- A PR asks why a stage ran (or didn't).
+
+This skill is a thin pointer. The tooling repo owns the contract text.
+
+## Sources of truth
+
+- Contract: <https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/contracts/rc-release-contract.md>
+- E2E scenarios: <https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/contracts/e2e-test-contract.md>
+- Smoke scenarios: <https://github.com/AppsFlyerSDK/appsflyer-mobile-plugin-tooling/blob/main/contracts/smoke-test-contract.md>
+- Operator manual: [`docs/RELEASE_USER_MANUAL.md`](../../../docs/RELEASE_USER_MANUAL.md)
+- Native pins: [`native/ios/VERSIONS.md`](../../../native/ios/VERSIONS.md) and [`docs/UPDATING.md`](../../../docs/UPDATING.md#where-the-versions-live)
+- Machine-readable RC plan: none. This plugin keeps the mapping in the workflows, this skill, and the operator manual.
+
+## Stage to workflow map
+
+| Stage | Workflow file | Job or trigger |
+| --- | --- | --- |
+| `RC-PREP` | `.github/workflows/rc-release.yml` | prepare job (`workflow_dispatch`) |
+| `RC-E2E` | `.github/workflows/rc-release.yml` | Android and iOS E2E jobs, after `RC-PREP` |
+| `RC-PUBLISH` | `.github/workflows/rc-release.yml` | publish job (honors `dry_run`) |
+| `RC-SMOKE` | `.github/workflows/rc-smoke.yml` | `workflow_run` on RC release success, or `workflow_dispatch` |
+| `RC-PROMOTE` | `.github/workflows/rc-promote.yml` | `pull_request: labeled` with `pass QA ready for deploy` |
+| `RC-RELEASE` | `.github/workflows/release.yml` | `pull_request: closed` (merged) |
+
+Job names inside the files can differ from stage IDs. Check the YAML before you quote a job name.
+
+## Plugin facts
+
+- Registry: nuget.org. Packages: `AppsFlyer.Maui`, `AppsFlyer.Maui.Bindings.Android`, `AppsFlyer.Maui.Bindings.iOS`, one shared version from `Directory.Build.props`.
+- RC version format: `7.0.4-rc.1`, regex `^\d+\.\d+\.\d+-rc\.\d+$`. Placeholder only; the workflows template the real value.
+- Scenario runner: `scripts/af-scenario-runner.sh`, copied from the tooling repo at `<tooling-tag>`.
+- Plans: `.af-e2e/test-plan.json` (E2E) and `.af-smoke/rc-test-plan.json` (smoke).
+- QA app: package/bundle `com.appsflyer.engagement` (shared with Flutter/RN/Capacitor QA), URL scheme `afqa-maui://`.
+- Runner labels: `ubuntu-latest` (Android jobs, publish, promote, release) and `macos-15` (iOS jobs).
+
+## Expected PR checks
+
+A healthy RC PR has all of these green before promotion:
+
+- Android E2E
+- iOS E2E
+- `rc-smoke/nuget.org`, posted by `rc-smoke.yml` after the RC is live on NuGet
+
+`RC-PROMOTE` checks `rc-smoke/nuget.org` specifically before it strips `-rc.N`. `success` is the only accepted result; `skipped` and missing fail the promote.
+
+Unit tests and build checks from `.github/workflows/ci.yml` (`net10.0` only) are informational for the RC and don't gate publish.
+
+## When smoke runs and when it doesn't
+
+- Runs automatically after the RC release workflow succeeds with `dry_run=false`.
+- Runs manually through `workflow_dispatch` on `rc-smoke.yml` with the RC version and release branch. Use it for reruns.
+- Skipped when the parent RC release run was `dry_run=true`. The workflow posts a `skipped` check-run.
+
+## Secrets consumed
+
+Names only:
+
+| Secret | Stage | Purpose |
+| --- | --- | --- |
+| `ENV_FILE` | `RC-E2E`, `RC-SMOKE` | Test-app `.env` contents (`AF_DEV_KEY`, `AF_APPLE_APP_ID`) |
+| `NUGET_USER` | `RC-PUBLISH`, `RC-RELEASE` | nuget.org username for Trusted Publishing (`NuGet/login@v1` OIDC → short-lived key). No long-lived API key. |
+| `CI_SLACK_HOOK` | notify jobs | Incoming webhook (RN name). `#mobile_releases` plugin template (`:dotnet:` fence). Dry-run posts tagged; failures always. |
+
+Trusted Publishing policies on nuget.org must allow `.github/workflows/rc-release.yml` and `.github/workflows/release.yml` for this repo.
+
+## Do not
+
+- Don't add release stages that aren't in the tooling `rc-release-contract.md`.
+- Don't bypass `RC-PROMOTE` by pushing a version-strip commit to the release branch.
+- Don't republish the same RC version. Bump to `rc.N+1` and rerun.
+- Don't edit `scripts/af-scenario-runner.sh` in place. Refresh it from the tooling repo at a new tag.
+- Don't copy contract text into this skill. Link to the tooling repo.

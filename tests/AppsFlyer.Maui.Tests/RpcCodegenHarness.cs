@@ -6,8 +6,6 @@ namespace AppsFlyer.Maui.Tests;
 /// <summary>Runs RpcCodegen against a temp copy of the real schema so tests can mutate it safely.</summary>
 internal sealed class RpcCodegenHarness : IDisposable
 {
-    public const int RealMethodCount = Program.ExpectedMethodCount;
-
     public static readonly string RepoRoot = Program.FindRepoRoot();
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "rpccodegen-" + Guid.NewGuid().ToString("N"));
@@ -64,23 +62,13 @@ internal sealed class RpcCodegenHarness : IDisposable
         };
     }
 
-    /// <summary>Runs codegen on raw schema text (null = no schema file) in a throwaway root.</summary>
-    public static void RunEphemeral(string? schemaJson)
+    /// <summary>Runs codegen on raw schema text (null = no schema file).</summary>
+    public void RunRaw(string? schemaJson)
     {
-        var root = Path.Combine(Path.GetTempPath(), "rpccodegen-" + Guid.NewGuid().ToString("N"));
-        var schemaPath = Path.Combine(root, "schema.json");
-        try
-        {
-            Directory.CreateDirectory(root);
-            if (schemaJson is not null)
-                File.WriteAllText(schemaPath, schemaJson);
-            Program.Run(root, schemaPath, RealMethodCount);
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
+        var schemaPath = Path.Combine(_root, "schema.json");
+        if (schemaJson is not null)
+            File.WriteAllText(schemaPath, schemaJson);
+        Program.Run(_root, schemaPath);
     }
 
     public void Dispose()
