@@ -1,0 +1,223 @@
+# =============================================================================
+# Promote Release - prepare the release branch for production
+# =============================================================================
+#
+# When QA adds the "pass QA ready for deploy" label to a releases/** PR:
+#   1. Require the rc-smoke/nuget.org check on the PR head to be `success`
+#      (missing, failure, or skipped blocks promotion).
+#   2. Strip -rc.N from Directory.Build.props, README AppsFlyer.Maui lines,
+#      and the CHANGELOG heading; block if the CHANGELOG TODO is still there.
+#   3. Push to the release branch and update the PR.
+#
+# This workflow does not merge. A maintainer merges the PR, then release.yml
+# packs and pushes the production version.
+# =============================================================================
+
+name: Promote Release - Prepare for Production
+
+on:
+  pull_request:
+    types: [labeled]
+    branches:
+      - main
+
+concurrency:
+  group: rc-promote-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CHECK_NAME: rc-smoke/nuget.org
+
+jobs:
+  prepare-for-production:
+    name: Prepare release for production
+    # Same-repo only: fork PRs get a read-only token and are never release branches.
+    if: >-
+      github.event.label.name == 'pass QA ready for deploy' &&
+      startsWith(github.event.pull_request.head.ref, 'releases/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: write
+    outputs:
+      version: ${{ steps.compute-version.outputs.version }}
+    steps:
+      - name: Verify rc-smoke/nuget.org is green
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const checkName = process.env.CHECK_NAME;
+            const sha = context.payload.pull_request.head.sha;
+            const prNumber = context.payload.pull_request.number;
+            const { owner, repo } = context.repo;
+            const { data } = await github.rest.checks.listForRef({ owner, repo, ref: sha, check_name: checkName });
+            const all = data.check_runs || [];
+            const pending = all.filter(r => r.status !== 'completed');
+            if (pending.length) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: prNumber,
+                body: `**Promote blocked.** \`${checkName}\` is still \`${pending[0].status}\` on ${sha}. Wait for it to finish, then re-apply the label.` });
+              core.setFailed(`${checkName} is ${pending[0].status} on ${sha}`);
+              return;
+            }
+            const runs = all.filter(r => r.status === 'completed');
+            runs.sort((a, b) => new Date(b.completed_at) - new Date(a.completed_at));
+            const latest = runs[0];
+            const smokeUrl = `${context.serverUrl}/${owner}/${repo}/actions/workflows/rc-smoke.yml`;
+
+            if (!latest) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: prNumber,
+                body: `**Promote blocked.** No \`${checkName}\` check run on ${sha}.\n\n` +
+                  `Run [rc-smoke.yml](${smokeUrl}) with the RC version, or wait for the auto-trigger from the RC workflow, then re-apply the label.` });
+              core.setFailed(`${checkName} is missing on ${sha}`);
+              return;
+            }
+            if (latest.conclusion !== 'success') {
+              await github.rest.issues.createComment({ owner, repo, issue_number: prNumber,
+                body: `**Promote blocked.** \`${checkName}\` on ${sha} concluded \`${latest.conclusion}\`.\n\n` +
+                  `Details: ${latest.details_url}\n\n` +
+                  `If the RC is broken on nuget.org, bump to the next \`rc.N\` and rerun the RC workflow. ` +
+                  `A skipped check is not enough: publish the RC for real (\`dry_run=false\`), then re-apply the label.` });
+              core.setFailed(`${checkName} conclusion is ${latest.conclusion} on ${sha}`);
+              return;
+            }
+            core.info(`${checkName} is success on ${sha}; promoting.`);
+
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+
+      - name: Compute production version
+        id: compute-version
+        run: |
+          set -euo pipefail
+          CURRENT="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
+          if [[ ! "$CURRENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            echo "::error::Directory.Build.props version '$CURRENT' is not X.Y.Z-rc.N"
+            exit 1
+          fi
+          PROD="${CURRENT%-rc.*}"
+          echo "Promoting $CURRENT -> $PROD"
+          echo "version=$PROD" >> "$GITHUB_OUTPUT"
+          echo "current_version=$CURRENT" >> "$GITHUB_OUTPUT"
+
+      - name: Strip -rc.N from version surfaces
+        env:
+          VERSION: ${{ steps.compute-version.outputs.version }}
+          CURRENT: ${{ steps.compute-version.outputs.current_version }}
+        run: |
+          set -euo pipefail
+          CURRENT_RE="$(printf '%s' "$CURRENT" | sed 's/[.[\*^$/]/\\&/g')"
+
+          sed -i -E "0,/<Version>[^<]*<\/Version>/s||<Version>${VERSION}</Version>|" Directory.Build.props
+          grep -qF "<Version>${VERSION}</Version>" Directory.Build.props
+          grep -n "<Version>" Directory.Build.props
+
+          sed -i -E "/AppsFlyer\.Maui/ s/${CURRENT_RE}/${VERSION}/g" README.md
+          if grep -F "AppsFlyer.Maui" README.md | grep -qF "$CURRENT"; then
+            echo "::error::README.md still references $CURRENT"; exit 1
+          fi
+          if ! grep -F "AppsFlyer.Maui" README.md | grep -qF "$VERSION"; then
+            echo "::error::README.md has no AppsFlyer.Maui line carrying $VERSION"; exit 1
+          fi
+
+          if ! grep -qE "^## ${CURRENT_RE}[[:space:]]*$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $CURRENT' heading to promote"; exit 1
+          fi
+          sed -i -E "s/^## ${CURRENT_RE}[[:space:]]*$/## ${VERSION}/" CHANGELOG.md
+          if grep -q "TODO: Add specific changes before merging" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md still has the RC TODO placeholder; write the release notes before promoting"; exit 1
+          fi
+          grep -n "^## ${VERSION}" CHANGELOG.md
+
+      - name: Commit and push
+        id: push
+        env:
+          VERSION: ${{ steps.compute-version.outputs.version }}
+          CURRENT: ${{ steps.compute-version.outputs.current_version }}
+        run: |
+          set -euo pipefail
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git add Directory.Build.props README.md CHANGELOG.md
+            git commit -m "chore: prepare production release $VERSION (from $CURRENT)"
+            git push
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "No version changes needed"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Version-strip commit moves PR head past the smoke SHA; re-post success on the new HEAD.
+      - name: Re-post rc-smoke check on new HEAD
+        if: steps.push.outputs.pushed == 'true'
+        uses: actions/github-script@v7
+        env:
+          HEAD_SHA: ${{ steps.push.outputs.head_sha }}
+          VERSION: ${{ steps.compute-version.outputs.version }}
+          CURRENT: ${{ steps.compute-version.outputs.current_version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const { HEAD_SHA, VERSION, CURRENT, RUN_URL, CHECK_NAME } = process.env;
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: CHECK_NAME,
+              head_sha: HEAD_SHA,
+              status: 'completed',
+              conclusion: 'success',
+              details_url: RUN_URL,
+              output: {
+                title: 'rc-smoke carried forward after promote',
+                summary: `Smoke already passed on the pre-promote RC commit.\n\n` +
+                  `Re-posted after stripping \`${CURRENT}\` → \`${VERSION}\` so required checks on the new HEAD stay green.\n\n` +
+                  `Promote run: ${RUN_URL}`
+              }
+            });
+
+      - name: Update PR and comment
+        uses: actions/github-script@v7
+        env:
+          VERSION: ${{ steps.compute-version.outputs.version }}
+          CURRENT: ${{ steps.compute-version.outputs.current_version }}
+        with:
+          script: |
+            const { VERSION, CURRENT } = process.env;
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            await github.rest.pulls.update({ owner, repo, pull_number: pr.number,
+              title: `Release ${VERSION}`,
+              body: `### Production release ${VERSION}\n\n` +
+                `**Status:** ready for manual merge\n\n` +
+                `**Version:** ${CURRENT} -> ${VERSION}\n\n---\n\n${pr.body || ''}` });
+            await github.rest.issues.createComment({ owner, repo, issue_number: pr.number,
+              body: `## Ready for production release\n\n` +
+                `The release branch now carries \`${VERSION}\` (Directory.Build.props, README, CHANGELOG).\n\n` +
+                `Merge this PR to run release.yml: it packs and pushes AppsFlyer.Maui and both bindings to nuget.org and creates the GitHub release.` });
+
+  notify-failure:
+    name: Notify Slack on promote failure
+    needs: prepare-for-production
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Slack failure notification
+        uses: slackapi/slack-github-action@v1
+        continue-on-error: true
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_HOOK }}
+        with:
+          payload: |
+            {
+              "text": "<!here>\n:warning: *MAUI promote-release blocked*\n\nPR: ${{ github.event.pull_request.html_url }}\nBranch: ${{ github.event.pull_request.head.ref }}\n\nThe promote workflow could not prepare the release branch for production. Common causes:\n• `rc-smoke/nuget.org` is missing or red on the PR head SHA — bump to `rcN+1` and rerun RC-release.\n• The version-strip push was rejected (branch protection or stale ref).\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            }
