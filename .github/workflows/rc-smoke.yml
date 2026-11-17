@@ -208,8 +208,8 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Install Android workloads
-        run: dotnet workload install android maui-android
+      - name: Install .NET workloads
+        run: dotnet workload install android maui-android ios maui-ios
 
       - name: Pin smoke app to the RC
         id: pin
@@ -254,12 +254,19 @@ jobs:
           CSPROJ: ${{ steps.pin.outputs.csproj }}
         run: dotnet build "$CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM"
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Resolve emulator API / target
+        id: emu
+        run: bash scripts/resolve-android-emulator.sh
+
       - name: Run smoke on emulator (one retry)
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: ${{ steps.emu.outputs.api-level }}
+          target: ${{ steps.emu.outputs.target }}
           arch: x86_64
-          profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           disable-animations: true
           # Each line runs as its own `sh -c`; keep shell constructs on one line.
@@ -309,8 +316,8 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Install iOS workloads
-        run: dotnet workload install ios maui-ios
+      - name: Install .NET workloads
+        run: dotnet workload install ios maui-ios android maui-android
 
       - name: Boot iOS simulator (plain iPhone, newest iOS 17/18)
         run: |
