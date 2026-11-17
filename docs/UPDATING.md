@@ -53,7 +53,7 @@ At runtime, `RpcBridge.InvokeAsync` (in `src/AppsFlyer.Maui/Rpc/RpcBridge.cs`) l
 
 1. Change the bridge and SDK versions in `native/android/shim/build.gradle.kts`.
 2. Change the same versions on the `AndroidMavenLibrary` items in the Android binding csproj. The Gradle and MSBuild pins must match.
-3. Look up the `af-android-sdk-base` version that the new `af-android-sdk` POM declares and set the `af-android-sdk-base` pin to it. Today that's `7.0.2` for SDK `7.0.4`. Without this item the build fails with XA4241, because the bridge POM still pulls an older sdk-base through its transitive SDK `7.0.1`. The repo doesn't script this lookup; check the POM on Maven Central.
+3. Look up the `af-android-sdk-base` version that the new `af-android-sdk` POM declares and set the `af-android-sdk-base` pin to it. Today that's `7.0.2` for SDK `7.0.4`. Without this item the build fails with XA4241, because the bridge POM still pulls an older sdk-base through its transitive SDK `7.0.1`. For RC cuts, `scripts/rc-prep-natives.sh` resolves this from the POM (or takes `android_sdk_base_version`); locally, check the POM on Maven Central.
 4. If the bridge's API changed, update `native/android/shim/src/main/java/com/appsflyer/maui/AppsFlyerMauiShim.java`. It calls the four-argument `AppsFlyerRpcHandler` constructor (context provider, event notifier, `AppsFlyerLib.getInstance()`, `new JsonRpcRequestParser()`) and uses `RpcErrorCodes.SDK_NOT_INITIALIZED` and `RpcErrorCodes.INTERNAL_ERROR`.
 5. Update the "Where the versions live" table above (and "Keep the NuGet pins aligned" below if the Kotlin, Play Integrity, or AndroidX pins moved).
 6. Run `make test`. It runs `./gradlew :shim:testDebugUnitTest` in `native/android`; the tests live in `tests/android-shim/src/test/java` (`RpcEnvelopeTest`, `AppsFlyerMauiShimTest`). `RpcEnvelopeTest` and the C# `RpcBridgeTests` both assert against `tests/contract/android-sdk-error.json`, the exact envelope the shim sends for an SDK error. If the new bridge changes that shape, both sides fail; update the fixture and `RpcBridge.TryGetSdkCode` together.
@@ -68,10 +68,10 @@ Min API levels differ by layer: the shim and the binding say 21, `AppsFlyer.Maui
 
 ## Update the iOS native SDK
 
-The two static XCFrameworks are committed under `native/ios/frameworks/`, so `dotnet pack` ships them without a fetch step. `native/ios/VERSIONS.md` pins AppsFlyerLib `7.0.4` and AppsFlyerRPC `7.0.41` and holds the refresh commands.
+The two static XCFrameworks are committed under `native/ios/frameworks/`, so `dotnet pack` ships them without a fetch step. `native/ios/VERSIONS.md` pins AppsFlyerLib `7.0.4` and AppsFlyerRPC `7.0.41` and holds the refresh commands. For an RC, you can also pass `ios_lib_version` / `ios_rpc_version` (and the Android pin inputs) to `rc-release.yml`; `RC-PREP` runs `scripts/rc-prep-natives.sh` on the release branch.
 
-1. Change the tags in the refresh commands in `native/ios/VERSIONS.md`, then run them. They download the static zips only (skip the Dynamic and Strict variants) into the gitignored `_zips/` folder and replace both XCFramework trees.
-2. Update the version table in `native/ios/VERSIONS.md`.
+1. Change the tags in the refresh commands in `native/ios/VERSIONS.md`, then run them (or let `scripts/rc-prep-natives.sh` do it). They download the static zips only (skip the Dynamic and Strict variants) into the gitignored `_zips/` folder and replace both XCFramework trees.
+2. Update the version table in `native/ios/VERSIONS.md` (the prep script does this too).
 3. Check the bridge header. The iOS binding binds one class, `AppsFlyerRPCBridge`, with `shared`, `executeJson:completion:`, and `setEventHandler:`, under the Swift runtime name `_TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. Compare it with the new header:
 
    ```bash

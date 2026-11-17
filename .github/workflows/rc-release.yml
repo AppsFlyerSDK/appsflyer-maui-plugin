@@ -14,9 +14,14 @@
 #
 # Run it from the base branch (usually development) via "Use workflow from".
 #
+# Optional native inputs (empty = keep base-branch pins):
+#   android_sdk_version / android_bridge_version [/ android_sdk_base_version]
+#   ios_lib_version / ios_rpc_version  → scripts/rc-prep-natives.sh
+#
 # Secrets:
 #   NUGET_USER  nuget.org username for Trusted Publishing (OIDC → short-lived key)
 #   ENV_FILE    contents of .env (AF_DEV_KEY, AF_APPLE_APP_ID); never echoed
+#   CI_SLACK_HOOK  #mobile_releases webhook (notify job)
 #
 # nuget.org: create a Trusted Publishing policy for this repo + this workflow file.
 # See https://andrewlock.net/easily-publishing-nuget-packages-from-github-actions-with-trusted-publishing/
@@ -36,6 +41,31 @@ on:
         required: false
         type: boolean
         default: true
+      android_sdk_version:
+        description: 'af-android-sdk pin (empty = keep current)'
+        required: false
+        type: string
+        default: ''
+      android_bridge_version:
+        description: 'af-android-plugin-bridge pin (empty = keep current; required with android_sdk_version)'
+        required: false
+        type: string
+        default: ''
+      android_sdk_base_version:
+        description: 'af-android-sdk-base pin (empty = resolve from the SDK POM)'
+        required: false
+        type: string
+        default: ''
+      ios_lib_version:
+        description: 'AppsFlyerLib release tag (empty = keep current XCFramework)'
+        required: false
+        type: string
+        default: ''
+      ios_rpc_version:
+        description: 'AppsFlyerRPC release tag (empty = keep current; required with ios_lib_version)'
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: rc-release-${{ inputs.version }}
@@ -177,7 +207,7 @@ jobs:
   # ===========================================================================
   # RC-PREP: cut (or reuse) the release branch and bump version surfaces:
   # Directory.Build.props <Version>, README AppsFlyer.Maui version lines,
-  # and the CHANGELOG heading.
+  # CHANGELOG heading, optional Android Maven pins + iOS XCFramework refresh.
   # ===========================================================================
   prepare-branch:
     name: Create release branch & bump versions
@@ -189,6 +219,10 @@ jobs:
     outputs:
       release_branch: ${{ steps.push.outputs.release_branch }}
       head_sha: ${{ steps.push.outputs.head_sha }}
+      android_sdk: ${{ steps.natives.outputs.android_sdk }}
+      android_bridge: ${{ steps.natives.outputs.android_bridge }}
+      ios_lib: ${{ steps.natives.outputs.ios_lib }}
+      ios_rpc: ${{ steps.natives.outputs.ios_rpc }}
     env:
       VERSION: ${{ needs.validate-release.outputs.version }}
       BASE_VERSION: ${{ needs.validate-release.outputs.base_version }}
@@ -268,6 +302,51 @@ jobs:
           fi
           sed -n '1,15p' "$FILE"
 
+      - name: Bump native Android pins / refresh iOS XCFrameworks
+        id: natives
+        env:
+          ANDROID_SDK: ${{ inputs.android_sdk_version }}
+          ANDROID_BRIDGE: ${{ inputs.android_bridge_version }}
+          ANDROID_SDK_BASE: ${{ inputs.android_sdk_base_version }}
+          IOS_LIB: ${{ inputs.ios_lib_version }}
+          IOS_RPC: ${{ inputs.ios_rpc_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ver_ok() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z.+-]+)?$ ]]; }
+          if [[ -n "${ANDROID_SDK}" || -n "${ANDROID_BRIDGE}" ]]; then
+            [[ -n "${ANDROID_SDK}" && -n "${ANDROID_BRIDGE}" ]] || {
+              echo "::error::android_sdk_version and android_bridge_version must both be set (or both empty)"
+              exit 1
+            }
+            ver_ok "$ANDROID_SDK" || { echo "::error::bad android_sdk_version '$ANDROID_SDK'"; exit 1; }
+            ver_ok "$ANDROID_BRIDGE" || { echo "::error::bad android_bridge_version '$ANDROID_BRIDGE'"; exit 1; }
+            if [[ -n "${ANDROID_SDK_BASE}" ]]; then
+              ver_ok "$ANDROID_SDK_BASE" || { echo "::error::bad android_sdk_base_version '$ANDROID_SDK_BASE'"; exit 1; }
+            fi
+          fi
+          if [[ -n "${IOS_LIB}" || -n "${IOS_RPC}" ]]; then
+            [[ -n "${IOS_LIB}" && -n "${IOS_RPC}" ]] || {
+              echo "::error::ios_lib_version and ios_rpc_version must both be set (or both empty)"
+              exit 1
+            }
+            ver_ok "$IOS_LIB" || { echo "::error::bad ios_lib_version '$IOS_LIB'"; exit 1; }
+            ver_ok "$IOS_RPC" || { echo "::error::bad ios_rpc_version '$IOS_RPC'"; exit 1; }
+          fi
+          bash scripts/rc-prep-natives.sh
+          # Report pins actually on the branch (bumped or pre-existing) for Slack.
+          SDK="$(sed -nE 's|.*af-android-sdk:([^"]+)".*|\1|p' native/android/shim/build.gradle.kts | head -1)"
+          BRIDGE="$(sed -nE 's|.*af-android-plugin-bridge:([^"]+)".*|\1|p' native/android/shim/build.gradle.kts | head -1)"
+          LIB="$(awk -F'|' '/\| AppsFlyerLib \|/ {gsub(/ /,"",$3); print $3; exit}' native/ios/VERSIONS.md)"
+          RPC="$(awk -F'|' '/\| AppsFlyerRPC \|/ {gsub(/ /,"",$3); print $3; exit}' native/ios/VERSIONS.md)"
+          {
+            echo "android_sdk=${SDK}"
+            echo "android_bridge=${BRIDGE}"
+            echo "ios_lib=${LIB}"
+            echo "ios_rpc=${RPC}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Native pins: android=$SDK bridge=$BRIDGE ios=$LIB rpc=$RPC"
+
       - name: Commit & push
         id: push
         run: |
@@ -275,7 +354,12 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
           if [[ -n "$(git status --porcelain)" ]]; then
-            git add Directory.Build.props README.md CHANGELOG.md
+            git add Directory.Build.props README.md CHANGELOG.md \
+              native/android/shim/build.gradle.kts \
+              src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Android.csproj \
+              native/ios/VERSIONS.md \
+              native/ios/frameworks/lib \
+              native/ios/frameworks/rpc-static
             git commit -m "chore: prepare RC ${VERSION}"
           else
             echo "No changes to commit"
@@ -740,6 +824,10 @@ jobs:
           PREPARE: ${{ needs.prepare-branch.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPO: ${{ github.repository }}
+          ANDROID_SDK: ${{ needs.prepare-branch.outputs.android_sdk }}
+          ANDROID_BRIDGE: ${{ needs.prepare-branch.outputs.android_bridge }}
+          IOS_LIB: ${{ needs.prepare-branch.outputs.ios_lib }}
+          IOS_RPC: ${{ needs.prepare-branch.outputs.ios_rpc }}
         run: |
           set -euo pipefail
           icon() {
@@ -799,9 +887,9 @@ jobs:
               echo "No assigned fix version found"
               echo ""
               echo "*Native SDKs:*"
-              echo ":android: AppsFlyer SDK 7.0.4"
-              echo ":gear: af-android-plugin-bridge 7.0.13"
-              echo ":apple_company: AppsFlyerLib 7.0.4 / AppsFlyerRPC 7.0.41"
+              echo ":android: AppsFlyer SDK ${ANDROID_SDK:-unknown}"
+              echo ":gear: af-android-plugin-bridge ${ANDROID_BRIDGE:-unknown}"
+              echo ":apple_company: AppsFlyerLib ${IOS_LIB:-unknown} / AppsFlyerRPC ${IOS_RPC:-unknown}"
               echo ""
               echo "$FENCE"
             else

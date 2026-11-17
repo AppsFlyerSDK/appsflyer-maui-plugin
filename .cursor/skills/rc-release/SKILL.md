@@ -10,7 +10,7 @@ Use this skill when:
 
 - You're editing any of the four release workflows (`rc-release.yml`, `rc-smoke.yml`, `rc-promote.yml`, `release.yml`).
 - You're debugging a red RC gate or a missing `rc-smoke/nuget.org` check-run.
-- You're about to trigger an RC and want to confirm the inputs.
+- You're about to trigger an RC and want to confirm the inputs (`version`, `dry_run`, optional native pin fields).
 - A PR asks why a stage ran (or didn't).
 
 This skill is a thin pointer. The tooling repo owns the contract text.
@@ -28,7 +28,7 @@ This skill is a thin pointer. The tooling repo owns the contract text.
 
 | Stage | Workflow file | Job or trigger |
 | --- | --- | --- |
-| `RC-PREP` | `.github/workflows/rc-release.yml` | prepare job (`workflow_dispatch`) |
+| `RC-PREP` | `.github/workflows/rc-release.yml` | prepare job (`workflow_dispatch`); optional Android Maven pins + iOS XCFramework refresh via `scripts/rc-prep-natives.sh` |
 | `RC-E2E` | `.github/workflows/rc-release.yml` | Android and iOS E2E jobs, after `RC-PREP` |
 | `RC-PUBLISH` | `.github/workflows/rc-release.yml` | publish job (honors `dry_run`) |
 | `RC-SMOKE` | `.github/workflows/rc-smoke.yml` | `workflow_run` on RC release success, or `workflow_dispatch` |

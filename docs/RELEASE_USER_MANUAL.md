@@ -20,7 +20,7 @@ Scope: this manual covers the RC pipeline through the production publish workflo
 - Write access to the plugin repo on GitHub.
 - Repo secrets set. Ask an admin if one is missing.
 - A tooling tag chosen for the scenario runner (see [Tooling pin](#tooling-pin)).
-- The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). To change a pin, follow [Ship a plugin update](UPDATING.md) before you cut the RC.
+- The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). You can leave them as-is, or pass the optional native inputs in step 1 so `RC-PREP` bumps Android Maven pins and refreshes the committed iOS XCFrameworks on the release branch.
 
 ### Secrets
 
@@ -66,7 +66,7 @@ The scenario runner and plan schemas come from the tooling repo, pinned to a tag
 
 | Stage | What it does | Workflow file | Job or trigger |
 | --- | --- | --- | --- |
-| `RC-PREP` | Validates inputs, cuts the release branch, applies version bumps | `.github/workflows/rc-release.yml` | prepare job, `workflow_dispatch` |
+| `RC-PREP` | Validates inputs, cuts the release branch, applies version bumps, optional native pin / XCFramework refresh | `.github/workflows/rc-release.yml` | prepare job, `workflow_dispatch` |
 | `RC-E2E` | Runs the E2E plan on plugin source, Android and iOS | `.github/workflows/rc-release.yml` | Android and iOS E2E jobs, run after `RC-PREP` |
 | `RC-PUBLISH` | Packs and pushes the RC to NuGet (honors `dry_run`) | `.github/workflows/rc-release.yml` | publish job, needs E2E `success` |
 | `RC-SMOKE` | Installs the published RC into the smoke app and runs `SMOKE-001` to `SMOKE-003` | `.github/workflows/rc-smoke.yml` | `workflow_run` after RC release, or `workflow_dispatch` |
@@ -79,16 +79,21 @@ Job names inside each file can differ from the stage IDs. The table is the mappi
 
 1. Open Actions, pick **RC - Release Candidate** (`rc-release.yml`).
 2. Set **Use workflow from** to the base branch that should become the release tip (usually `development`). Do not dispatch from a `releases/**` branch; the workflow rejects that.
-3. Fill in the only two workflow inputs (see `on.workflow_dispatch.inputs` in the YAML):
+3. Fill in the workflow inputs (see `on.workflow_dispatch.inputs` in the YAML):
 
    | Input | Example | Notes |
    | --- | --- | --- |
    | `version` | `7.0.4-rc.1` | Must match `^\d+\.\d+\.\d+-rc\.\d+$`. |
    | `dry_run` | `true` (default) | `true`: cut branch, run E2E, pack, open PR, create prerelease tag; skip NuGet push. `false`: also push the three packages to nuget.org. |
+   | `android_sdk_version` | `7.0.4` | Optional. With `android_bridge_version`, bumps `native/android/shim/build.gradle.kts` and the Android binding csproj. Empty = keep current. |
+   | `android_bridge_version` | `7.0.13` | Optional. Required when `android_sdk_version` is set. |
+   | `android_sdk_base_version` | (empty) | Optional override. Empty = resolve `af-android-sdk-base` from the SDK POM on Maven Central. |
+   | `ios_lib_version` | `7.0.4` | Optional. With `ios_rpc_version`, downloads and replaces the committed XCFrameworks under `native/ios/frameworks/` and updates [`VERSIONS.md`](../native/ios/VERSIONS.md). Empty = keep current. |
+   | `ios_rpc_version` | `7.0.41` | Optional. Required when `ios_lib_version` is set. |
 
 4. Click **Run workflow**.
 
-Native SDK pins are whatever the base branch already has in [`native/ios/VERSIONS.md`](../native/ios/VERSIONS.md) and [UPDATING](UPDATING.md#where-the-versions-live). Bump those on the base branch before step 1 if you need new natives.
+Leave the native inputs empty to ship whatever the base branch already pins. Set them when this RC should move Android and/or iOS natives; `RC-PREP` commits those changes on the release branch via `scripts/rc-prep-natives.sh`.
 
 The release branch freezes at this point (`releases/<major>.x.x/<major>.<minor>.x/<version>`, e.g. `releases/7.x.x/7.0.x/7.0.4-rc.1`). Every later job in this run checks out that branch tip. Fixes pushed to the base branch do not reach the in-flight RC. Push RC fixes to the release branch, then re-dispatch this workflow (or, for smoke-only, `rc-smoke.yml`).
 

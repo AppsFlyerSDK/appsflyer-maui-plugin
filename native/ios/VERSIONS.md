@@ -1,6 +1,6 @@
 # iOS native XCFramework versions
 
-Pinned for AppsFlyer.Maui iOS bindings (product path: static only). Trees under `frameworks/` are committed; use this file when refreshing pins.
+Pinned for AppsFlyer.Maui iOS bindings (product path: static only). Trees under `frameworks/` are committed; use this file when refreshing pins. RC-PREP can refresh them via `scripts/rc-prep-natives.sh` when `ios_lib_version` / `ios_rpc_version` are set on `rc-release.yml`.
 
 | Component | Version | Release |
 | --- | --- | --- |
