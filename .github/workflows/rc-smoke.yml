@@ -174,6 +174,9 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.head_sha }}
 
+      - name: Free disk space
+        run: bash scripts/free-disk-linux.sh
+
       - name: Enable KVM group perms
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -197,7 +200,7 @@ jobs:
 
       # Linux can't install ios workloads; smoke builds -f net10.0-android only.
       - name: Install .NET workloads
-        run: dotnet workload install android maui-android
+        run: dotnet workload install maui-android
 
       - name: Write .env
         env:
@@ -217,7 +220,10 @@ jobs:
           echo "::error::dotnet restore failed after 5 attempts"; exit 1
 
       - name: Build smoke app
-        run: dotnet build "$SMOKE_CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM" -p:AppsFlyerMauiVersion="$RC_VERSION"
+        run: |
+          dotnet build "$SMOKE_CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM" -p:AppsFlyerMauiVersion="$RC_VERSION"
+          dotnet build-server shutdown
+          df -h /
 
       # Runner preinstalled SDK only — setup-android still tries to install removed `tools`.
       - name: Run smoke on emulator (one retry)
@@ -226,8 +232,6 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
-          # Default 6 GB userdata (7.4 GB free required) FATALs after .NET + workloads fill the runner.
-          disk-size: 2G
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           disable-animations: true
           # Each line runs as its own `sh -c`; keep shell constructs on one line.

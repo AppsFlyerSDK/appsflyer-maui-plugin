@@ -324,6 +324,9 @@ jobs:
         with:
           ref: ${{ needs.prepare-branch.outputs.head_sha }}
 
+      - name: Free disk space
+        run: bash scripts/free-disk-linux.sh
+
       # Without 0666 on /dev/kvm the emulator falls back to -accel off: ~9 min
       # boots and flaky slirp networking.
       - name: Enable KVM group perms
@@ -339,7 +342,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -350,23 +352,30 @@ jobs:
 
       # E2E Android build_cmd pins -p:TargetFrameworks=net10.0-android (Linux can't install ios packs).
       - name: Install .NET workloads
-        run: dotnet workload install android maui-android
+        run: dotnet workload install maui-android
 
       - name: Write .env
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
         run: printf '%s\n' "${ENV_FILE:?ENV_FILE secret is not set}" > .env && chmod 600 .env
 
+      # Build before boot so MSBuild/aapt2 servers don't compete with the emulator for RAM.
+      - name: Build QA app
+        env:
+          EMBED_ASSEMBLIES: 'true'
+        run: |
+          eval "$(jq -r '.config.android.build_cmd' .af-e2e/test-plan.json)"
+          dotnet build-server shutdown
+          df -h /
+
       # Use the runner's preinstalled SDK (/usr/local/lib/android/sdk). Do not use
       # android-actions/setup-android: it still installs the removed `tools` package.
-      - name: Build and run E2E on Android emulator
+      - name: Run E2E on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          # Default 6 GB userdata (7.4 GB free required) FATALs after .NET + workloads fill the runner.
-          disk-size: 2G
           # -dns-server: the emulator namespace can't reach systemd-resolved at 127.0.0.53.
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           disable-animations: true
@@ -375,7 +384,7 @@ jobs:
           script: |
             adb shell 'getprop net.dns1; getprop net.dns2' || true
             adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com 2>&1 | head -5' || { sleep 10; adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com 2>&1 | head -5'; } || { echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
-            bash scripts/af-scenario-runner.sh --platform android --plan .af-e2e/test-plan.json --build
+            bash scripts/af-scenario-runner.sh --platform android --plan .af-e2e/test-plan.json
 
       - name: Upload E2E reports
         if: always()
