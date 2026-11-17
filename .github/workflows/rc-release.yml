@@ -406,9 +406,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Multi-TFM plugin restore needs both platform packs even on Android runners.
+      # E2E Android build_cmd pins -p:TargetFrameworks=net10.0-android (Linux can't install ios packs).
       - name: Install .NET workloads
-        run: dotnet workload install android maui-android ios maui-ios
+        run: dotnet workload install android maui-android
 
       - name: Write .env
         env:
@@ -480,9 +480,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Multi-TFM plugin restore needs the android workload on macOS too.
+      # E2E iOS build_cmd pins -p:TargetFrameworks=net10.0-ios26.0 so android packs aren't needed.
       - name: Install .NET workloads
-        run: dotnet workload install ios maui-ios android maui-android
+        run: dotnet workload install ios maui-ios
 
       # iOS 17.0 prompts "Open in <App>?" for custom-scheme openurl, which CI
       # can't dismiss; iOS 17.4+/18.x deliver the URL directly.

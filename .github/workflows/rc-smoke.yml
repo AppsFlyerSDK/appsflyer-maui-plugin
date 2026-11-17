@@ -208,8 +208,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Linux can't install ios workloads; smoke builds -f net10.0-android only.
       - name: Install .NET workloads
-        run: dotnet workload install android maui-android ios maui-ios
+        run: dotnet workload install android maui-android
 
       - name: Pin smoke app to the RC
         id: pin
@@ -316,8 +317,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Smoke iOS build pins -p:TargetFrameworks=net10.0-ios26.0 (plan + workflow TFM).
       - name: Install .NET workloads
-        run: dotnet workload install ios maui-ios android maui-android
+        run: dotnet workload install ios maui-ios
 
       - name: Boot iOS simulator (plain iPhone, newest iOS 17/18)
         run: |
