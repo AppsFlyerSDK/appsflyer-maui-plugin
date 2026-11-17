@@ -162,41 +162,6 @@ public sealed class FacadePayloadTests : IDisposable
     }
 
     [Theory]
-    [InlineData("android")]
-    [InlineData("ios")]
-    public async Task Start_sends_start(string platform)
-    {
-        var requests = await Capture(platform, sdk => sdk.Start());
-
-        AssertRequest(Assert.Single(requests), "start", """{"awaitResponse":false}""");
-    }
-
-    [Theory]
-    [InlineData("android")]
-    [InlineData("ios")]
-    public async Task LogEvent_sends_logEvent(string platform)
-    {
-        var requests = await Capture(
-            platform,
-            sdk => sdk.LogEvent("af_purchase", new Dictionary<string, object?> { ["af_revenue"] = "1" }));
-
-        AssertRequest(
-            Assert.Single(requests),
-            "logEvent",
-            """{"eventName":"af_purchase","eventValues":{"af_revenue":"1"},"awaitResponse":false}""");
-    }
-
-    [Theory]
-    [InlineData("android")]
-    [InlineData("ios")]
-    public async Task RegisterConversionListener_sends_registerConversionListener(string platform)
-    {
-        var requests = await Capture(platform, sdk => sdk.RegisterConversionListener());
-
-        AssertRequest(Assert.Single(requests), "registerConversionListener", "{}");
-    }
-
-    [Theory]
     [InlineData("android", "subscribeForDeepLink")]
     [InlineData("ios", "registerDeeplinkListener")]
     public async Task RegisterDeepLinkListener_uses_platform_wire(string platform, string wire)

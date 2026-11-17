@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Hosting;
@@ -45,7 +44,7 @@ public static class MauiAppBuilderExtensions
             {
                 static bool ForwardUrl(string? url, IReadOnlyDictionary<string, object?>? options = null)
                 {
-                    if (!ShouldForwardUrl(url))
+                    if (string.IsNullOrEmpty(url))
                         return false;
 
                     _ = SafeLifecycle(() => AppsFlyerSdk.Default.iOS.HandleOpenUrl(url, options));
@@ -108,11 +107,6 @@ public static class MauiAppBuilderExtensions
         return builder;
     }
 
-    internal static bool IsLauncherComponent(string? launcherClassName, string? activityClassName) =>
-        launcherClassName is not null && activityClassName is not null && launcherClassName == activityClassName;
-
-    internal static bool ShouldForwardUrl([NotNullWhen(true)] string? url) => !string.IsNullOrEmpty(url);
-
 #if ANDROID || IOS
     private static async Task SafeLifecycle(Func<Task> action)
     {
@@ -134,7 +128,7 @@ public static class MauiAppBuilderExtensions
         var launcher = activity.PackageName is { } package
             ? activity.PackageManager?.GetLaunchIntentForPackage(package)?.Component?.ClassName
             : null;
-        return IsLauncherComponent(launcher, activity.ComponentName?.ClassName);
+        return launcher is not null && activity.ComponentName?.ClassName is { } activityClass && launcher == activityClass;
     }
 #endif
 

@@ -153,23 +153,11 @@ public sealed class DeepLink
         if (obj.ValueKind != JsonValueKind.Object)
             return null;
 
-        var map = ToDictionary(obj);
+        var map = Internal.RpcJson.ToDictionary(obj);
 
         // Some wires put is_deferred next to deepLink rather than inside it.
         if (!map.ContainsKey("is_deferred") && data.TryGetProperty("is_deferred", out var deferred))
             map["is_deferred"] = deferred.Clone();
-
-        return map;
-    }
-
-    private static Dictionary<string, JsonElement> ToDictionary(JsonElement element)
-    {
-        var map = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var prop in element.EnumerateObject())
-                map[prop.Name] = prop.Value.Clone();
-        }
 
         return map;
     }
