@@ -255,9 +255,7 @@ jobs:
           CSPROJ: ${{ steps.pin.outputs.csproj }}
         run: dotnet build "$CSPROJ" --no-restore -c Debug -f "$TFM" -p:TargetFrameworks="$TFM"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # Runner preinstalled SDK only — setup-android still tries to install removed `tools`.
       - name: Resolve emulator API / target
         id: emu
         run: bash scripts/resolve-android-emulator.sh
@@ -317,9 +315,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Smoke iOS build pins -p:TargetFrameworks=net10.0-ios26.0 (plan + workflow TFM).
+      # Same as RC-E2E iOS: android workload needed for Bindings.Android in the multi-TFM graph.
       - name: Install .NET workloads
-        run: dotnet workload install ios maui-ios
+        run: dotnet workload install ios maui-ios android maui-android
 
       - name: Boot iOS simulator (plain iPhone, newest iOS 17/18)
         run: |

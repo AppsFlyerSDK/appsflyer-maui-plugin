@@ -23,7 +23,7 @@
       "bundle_id": "com.appsflyer.engagement",
       "url_scheme": "afqa-maui",
       "app_path": "samples/AppsFlyer.Maui.Smoke/bin/Debug/net10.0-ios26.0/iossimulator-arm64/AppsFlyer.Maui.Smoke.app",
-      "build_cmd": "dotnet build samples/AppsFlyer.Maui.Smoke/AppsFlyer.Maui.Smoke.csproj -f net10.0-ios26.0 -c Debug -p:TargetFrameworks=net10.0-ios26.0 ${AF_RC_VERSION:+-p:AppsFlyerMauiVersion=$AF_RC_VERSION}"
+      "build_cmd": "dotnet build samples/AppsFlyer.Maui.Smoke/AppsFlyer.Maui.Smoke.csproj -f net10.0-ios26.0 -c Debug ${AF_RC_VERSION:+-p:AppsFlyerMauiVersion=$AF_RC_VERSION}"
     }
   },
   "phases": [

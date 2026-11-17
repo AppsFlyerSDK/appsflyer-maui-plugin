@@ -418,9 +418,8 @@ jobs:
           printf '%s\n' "$ENV_FILE" > .env
           chmod 600 .env
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # Use the runner's preinstalled SDK (/usr/local/lib/android/sdk). Do not use
+      # android-actions/setup-android: it still installs the removed `tools` package.
       - name: Resolve emulator API / target
         id: emu
         run: bash scripts/resolve-android-emulator.sh
@@ -480,9 +479,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      # E2E iOS build_cmd pins -p:TargetFrameworks=net10.0-ios26.0 so android packs aren't needed.
+      # Multi-TFM graph still pulls Bindings.Android on macOS; android packs are installable here.
       - name: Install .NET workloads
-        run: dotnet workload install ios maui-ios
+        run: dotnet workload install ios maui-ios android maui-android
 
       # iOS 17.0 prompts "Open in <App>?" for custom-scheme openurl, which CI
       # can't dismiss; iOS 17.4+/18.x deliver the URL directly.
