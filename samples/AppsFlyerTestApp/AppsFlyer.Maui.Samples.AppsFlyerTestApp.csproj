@@ -19,8 +19,8 @@
     <MtouchLink>None</MtouchLink>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CA1422</NoWarn>
-    <!-- adb install of a Debug APK without the IDE fast-deploy shared runtime aborts monodroid. -->
-    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <!-- adb install needs embed; override with -p:EmbedAssembliesIntoApk=false for faster IDE Debug. -->
+    <EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
   </PropertyGroup>
 
   <ItemGroup>

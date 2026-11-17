@@ -6,38 +6,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
+# Same as Makefile SMOKE_LOAD_ENV: env already set wins over .env.
 if [[ -f .env ]]; then
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line="${line%$'\r'}"
-    if [[ "$line" =~ ^[[:space:]]*$ || "$line" =~ ^[[:space:]]*\# ]]; then
-      continue
-    fi
-    line="${line#"${line%%[![:space:]]*}"}"
-    if [[ "$line" == export[[:space:]]* ]]; then
-      line="${line#export}"
-      line="${line#"${line%%[![:space:]]*}"}"
-    fi
-    if [[ "$line" != *=* ]]; then
-      continue
-    fi
-    key="${line%%=*}"
-    key="${key%"${key##*[![:space:]]}"}"
-    val="${line#*=}"
-    val="${val#"${val%%[![:space:]]*}"}"
-    val="${val%"${val##*[![:space:]]}"}"
-    if [[ "$val" == \"*\" ]]; then
-      val="${val#\"}"
-      val="${val%\"}"
-    elif [[ "$val" == \'*\' ]]; then
-      val="${val#\'}"
-      val="${val%\'}"
-    fi
-    case "$key" in
-      GH_TOKEN) GH_TOKEN="${GH_TOKEN:-$val}" ;;
-      GITHUB_TOKEN) GITHUB_TOKEN="${GITHUB_TOKEN:-$val}" ;;
-      SCHEMA_REF) SCHEMA_REF="${SCHEMA_REF:-$val}" ;;
-    esac
-  done < .env
+  set -a
+  # shellcheck disable=SC1091
+  . ./.env
+  set +a
 fi
 
 REF="${SCHEMA_REF:-main}"

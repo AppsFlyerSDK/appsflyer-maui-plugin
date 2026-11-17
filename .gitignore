@@ -57,3 +57,5 @@ docs/r2-ios-linkage.md
 docs/pack-proof.md
 docs/nuget-prefix-reservation.md
 .reviews/
+.af-e2e/reports/
+.af-smoke/reports/
