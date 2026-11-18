@@ -104,10 +104,10 @@
     <MSBuild Projects="$(_RpcCodegenProject)"
              Targets="Restore"
              Properties="MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
-             RemoveProperties="_RpcCodegenSingleton;TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier" />
+             RemoveProperties="_RpcCodegenSingleton;TargetFramework;TargetFrameworks;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier" />
     <MSBuild Projects="$(_RpcCodegenProject)"
              Targets="Build"
-             RemoveProperties="_RpcCodegenSingleton;TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier">
+             RemoveProperties="_RpcCodegenSingleton;TargetFramework;TargetFrameworks;RuntimeIdentifier;RuntimeIdentifiers;SelfContained;TargetPlatformIdentifier">
       <Output TaskParameter="TargetOutputs" PropertyName="_RpcCodegenDll" />
     </MSBuild>
     <Exec Command="&quot;$(_DotNetExe)&quot; exec &quot;$(_RpcCodegenDll)&quot;"

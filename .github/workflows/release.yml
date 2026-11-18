@@ -231,7 +231,7 @@ jobs:
           cat release_notes.md
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.validate-release.outputs.version }}
           target_commitish: ${{ needs.validate-release.outputs.ref }}
@@ -365,11 +365,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Send Slack notification
-        uses: slackapi/slack-github-action@v1
+        uses: slackapi/slack-github-action@v3
         continue-on-error: true
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_HOOK }}
         with:
+          webhook: ${{ secrets.CI_SLACK_HOOK }}
+          webhook-type: incoming-webhook
           payload: |
             {
               "text": ${{ toJSON(steps.msg.outputs.text) }}

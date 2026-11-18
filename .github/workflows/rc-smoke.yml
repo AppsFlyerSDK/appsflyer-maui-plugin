@@ -318,7 +318,7 @@ jobs:
       checks: write
     steps:
       - name: Post check run
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
           RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
@@ -354,11 +354,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
-        uses: slackapi/slack-github-action@v1
+        uses: slackapi/slack-github-action@v3
         continue-on-error: true
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_HOOK }}
         with:
+          webhook: ${{ secrets.CI_SLACK_HOOK }}
+          webhook-type: incoming-webhook
           payload: |
             {
               "text": "<!here>\n:warning: *MAUI rc-smoke failed for `${{ needs.resolve.outputs.rc_version }}`*\n\nThe RC is published on nuget.org but smoke checks did not pass on the artifact. Production promotion is blocked.\n\n*Smoke results:*\n• iOS: ${{ needs.smoke-ios.result }}\n• Android: ${{ needs.smoke-android.result }}\n\n*Branch:* ${{ needs.resolve.outputs.release_branch }}\n*Run:* ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n*Next step:* Bump to `rc.N+1` and rerun the RC-release workflow with `dry_run=false`. Republishing the same RC version is not supported by NuGet."
@@ -375,7 +375,7 @@ jobs:
       checks: write
     steps:
       - name: Post skipped check run
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
           SKIP_REASON: ${{ needs.resolve.outputs.skip_reason }}

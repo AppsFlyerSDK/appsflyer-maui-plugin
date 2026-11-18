@@ -35,7 +35,7 @@ jobs:
       checks: write
     steps:
       - name: Verify rc-smoke/nuget.org is green
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const checkName = process.env.CHECK_NAME;
@@ -135,7 +135,7 @@ jobs:
 
       # Version-strip commit moves PR head past the smoke SHA; re-post success on the new HEAD.
       - name: Re-post rc-smoke check on new HEAD
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           HEAD_SHA: ${{ steps.push.outputs.head_sha }}
           VERSION: ${{ steps.compute-version.outputs.version }}
@@ -161,7 +161,7 @@ jobs:
             });
 
       - name: Update PR and comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           VERSION: ${{ steps.compute-version.outputs.version }}
           CURRENT: ${{ steps.compute-version.outputs.current_version }}
@@ -187,11 +187,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
-        uses: slackapi/slack-github-action@v1
+        uses: slackapi/slack-github-action@v3
         continue-on-error: true
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_HOOK }}
         with:
+          webhook: ${{ secrets.CI_SLACK_HOOK }}
+          webhook-type: incoming-webhook
           payload: |
             {
               "text": "<!here>\n:warning: *MAUI promote-release blocked*\n\nPR: ${{ github.event.pull_request.html_url }}\nBranch: ${{ github.event.pull_request.head.ref }}\n\nThe promote workflow could not prepare the release branch for production. Common causes:\n• `rc-smoke/nuget.org` is missing or red on the PR head SHA — bump to `rcN+1` and rerun RC-release.\n• The version-strip push was rejected (branch protection or stale ref).\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

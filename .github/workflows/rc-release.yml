@@ -580,7 +580,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Create or update PR
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           VERSION: ${{ needs.validate-release.outputs.version }}
           BASE_VERSION: ${{ needs.validate-release.outputs.base_version }}
@@ -636,7 +636,7 @@ jobs:
           EOF
 
       - name: Create GitHub prerelease
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.validate-release.outputs.version }}
           target_commitish: ${{ needs.prepare-branch.outputs.head_sha }}
@@ -813,11 +813,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Send Slack notification
-        uses: slackapi/slack-github-action@v1
+        uses: slackapi/slack-github-action@v3
         continue-on-error: true
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.CI_SLACK_HOOK }}
         with:
+          webhook: ${{ secrets.CI_SLACK_HOOK }}
+          webhook-type: incoming-webhook
           payload: |
             {
               "text": ${{ toJSON(steps.msg.outputs.text) }}
