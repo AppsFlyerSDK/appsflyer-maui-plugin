@@ -218,7 +218,6 @@ android_get_pid() {
 
 android_collect_logs() {
   local log_file="$1"
-  local tail_lines="${ANDROID_LOGCAT_TAIL_LINES:-2000}"
 
   # Always start from an empty file so each phase capture is self-contained.
   : > "$log_file"
@@ -237,9 +236,10 @@ android_collect_logs() {
 
   # Strategy 2: Always also append logcat output. AppsFlyer SDK native logs
   # (HTTP response codes, etc.) reach logcat regardless of the Dart-print
-  # routing, and the count_matches checks need them. Limit to the recent tail
-  # so CI does not spend a minute dumping the whole emulator buffer every phase.
-  adb logcat -d -t "$tail_lines" 2>&1 | grep -E "${LOG_TAG}|AppsFlyer|response code:|preparing data:" >> "$log_file" || true
+  # routing, and the count_matches checks need them. No `-t` tail: emulator
+  # system noise pushes early AF_QA lines out of any fixed window, and
+  # android_launch already clears the buffer.
+  adb logcat -d 2>&1 | grep -E "${LOG_TAG}|AppsFlyer|response code:|preparing data:" >> "$log_file" || true
 }
 
 android_trigger_deeplink() {
@@ -309,11 +309,22 @@ ios_launch() {
   # prints "<bundle_id>: <pid>" on success; anything else (already running,
   # error) leaves IOS_LAST_PID empty and the collector falls back to the
   # unfiltered window.
-  local out
-  out=$(xcrun simctl launch "$IOS_UDID" "$PACKAGE_NAME" 2>&1 || true)
+  # `simctl install` can return before FrontBoard registers the app (slow CI
+  # runners, right after uninstall), so retry only that error.
+  local out attempt
+  for attempt in 1 2 3 4 5; do
+    out=$(xcrun simctl launch "$IOS_UDID" "$PACKAGE_NAME" 2>&1 || true)
+    [[ "$out" == *"unknown to FrontBoard"* ]] || break
+    log_warn "FrontBoard has not registered $PACKAGE_NAME yet (attempt $attempt/5)"
+    sleep 2
+  done
   echo "$out"
+  if [[ "$out" == *"unknown to FrontBoard"* ]]; then
+    log_fail "$PACKAGE_NAME still unknown to FrontBoard after 5 launch attempts"
+    return 1
+  fi
   IOS_LAST_PID=$(echo "$out" | awk -F': ' '/^'"$PACKAGE_NAME"': [0-9]+$/ {print $2}' | tail -1)
-  [[ -n "$IOS_LAST_PID" ]] && log_debug "Launched PID: $IOS_LAST_PID"
+  if [[ -n "$IOS_LAST_PID" ]]; then log_debug "Launched PID: $IOS_LAST_PID"; fi
 }
 
 ios_get_pid() {
