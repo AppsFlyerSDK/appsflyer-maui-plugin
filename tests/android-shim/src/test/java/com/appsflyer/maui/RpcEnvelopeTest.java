@@ -1,7 +1,9 @@
 package com.appsflyer.maui;
 
+import com.appsflyer.pluginbridge.model.RpcErrorCodes;
 import com.appsflyer.pluginbridge.model.RpcResponse;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -10,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -42,6 +45,46 @@ public class RpcEnvelopeTest {
         JSONObject error = envelope.getJSONObject("error");
         assertEquals(422, error.getInt("code"));
         assertEquals("Missing parameter eventName", error.getString("message"));
+    }
+
+    @Test
+    public void everyProtocolErrorCodeUsesTopLevelError() throws Exception {
+        int[] codes = {
+                RpcErrorCodes.BAD_REQUEST,
+                RpcErrorCodes.METHOD_NOT_FOUND,
+                RpcErrorCodes.INVALID_PARAMETERS,
+                RpcErrorCodes.INTERNAL_ERROR,
+                RpcErrorCodes.SDK_NOT_INITIALIZED,
+        };
+        for (int code : codes) {
+            JSONObject envelope = new JSONObject(RpcEnvelope.from(new RpcResponse.Error(code, "boom " + code)));
+
+            assertFalse("code " + code, envelope.has("result"));
+            JSONObject error = envelope.getJSONObject("error");
+            assertEquals(code, error.getInt("code"));
+            assertEquals("boom " + code, error.getString("message"));
+        }
+    }
+
+    @Test
+    public void successEnvelopeWrapsList() throws Exception {
+        JSONObject envelope = new JSONObject(RpcEnvelope.from(new RpcResponse.Success<>(List.of("a", 2))));
+
+        JSONArray data = envelope.getJSONObject("result").getJSONArray("data");
+        assertEquals(2, data.length());
+        assertEquals("a", data.getString(0));
+        assertEquals(2, data.getInt(1));
+    }
+
+    @Test
+    public void successEnvelopeWrapsNestedMap() throws Exception {
+        Map<String, Object> payload = Map.of("outer", Map.of("inner", List.of(1, 2)));
+
+        JSONObject envelope = new JSONObject(RpcEnvelope.from(new RpcResponse.Success<>(payload)));
+
+        JSONObject data = envelope.getJSONObject("result").getJSONObject("data");
+        assertEquals(2, data.getJSONObject("outer").getJSONArray("inner").length());
+        assertEquals(2, data.getJSONObject("outer").getJSONArray("inner").getInt(1));
     }
 
     @Test
