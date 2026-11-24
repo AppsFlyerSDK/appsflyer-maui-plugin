@@ -30,7 +30,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
-    <ProjectReference Include="..\AppsFlyer.Maui.Bindings.Android\AppsFlyer.Maui.Bindings.Android.csproj" PrivateAssets="none" />
+    <ProjectReference Include="..\AppsFlyer.Maui.Bindings.Android\AppsFlyer.Maui.Bindings.Android.csproj" PrivateAssets="compile" />
   </ItemGroup>
 
   <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-ios'))">

@@ -23,8 +23,12 @@
       <SmartLink>False</SmartLink>
       <ForceLoad>True</ForceLoad>
       <IsCxx>true</IsCxx>
-      <LinkerFlags>-ObjC</LinkerFlags>
+      <LinkerFlags>-ObjC -u _OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge</LinkerFlags>
     </NativeReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\AppsFlyer.Maui.Bindings.iOS.targets" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 
 </Project>
