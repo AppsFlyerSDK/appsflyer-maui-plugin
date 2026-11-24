@@ -27,7 +27,7 @@ internal sealed class AndroidRpcTransport : IRpcTransport
     {
         ArgumentNullException.ThrowIfNull(requestJson);
 
-        // al: in-flight cancel waits for native completion so the serial gate stays correct
+        // al: native calls can't be cancelled; the executor returns on cancel but holds its gate until native finishes
         return _executor.ExecuteAsync(
             requestJson,
             (json, _) => Task.Run(() => InvokeShim(json), CancellationToken.None),

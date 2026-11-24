@@ -64,14 +64,42 @@ internal sealed class AndroidRpcExecutor
         CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Task<string> work;
         try
         {
-            // Gate serializes until the RPC Task completes; transport offloads any blocking native work.
-            return await invoke(requestJson, cancellationToken).ConfigureAwait(false);
+            work = invoke(requestJson, cancellationToken);
+        }
+        catch
+        {
+            _gate.Release();
+            throw;
+        }
+
+        try
+        {
+            // invoke may ignore the token (AndroidRpcTransport does), so race it for the caller's timeout / cancel.
+            return await work.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            if (work.IsCompleted)
+            {
+                _gate.Release();
+            }
+            else
+            {
+                // Cancelled while native is still running: keep serializing until it finishes, and observe its fault.
+                _ = work.ContinueWith(
+                    static (t, s) =>
+                    {
+                        _ = t.Exception;
+                        ((SemaphoreSlim)s!).Release();
+                    },
+                    _gate,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
         }
     }
 }

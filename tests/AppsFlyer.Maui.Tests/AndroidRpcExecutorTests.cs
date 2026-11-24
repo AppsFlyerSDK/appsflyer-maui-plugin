@@ -181,4 +181,42 @@ public sealed class AndroidRpcExecutorTests
 
         hang.Set();
     }
+
+    [Fact]
+    public async Task Cancel_with_token_ignoring_invoke_returns_at_once_but_holds_gate_until_native_finishes()
+    {
+        var executor = new AndroidRpcExecutor();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var hang = new ManualResetEventSlim();
+        using var cts = new CancellationTokenSource();
+        var secondInvoked = false;
+
+        // Mirrors AndroidRpcTransport: the native call ignores the token.
+        var first = executor.ExecuteAsync(
+            "1",
+            (_, _) => Task.Run(() =>
+            {
+                started.TrySetResult();
+                Assert.True(hang.Wait(Timeout));
+                return "late";
+            }, CancellationToken.None),
+            cts.Token);
+        var second = executor.ExecuteAsync(
+            "2",
+            (_, _) => { secondInvoked = true; return Task.FromResult("second"); },
+            CancellationToken.None);
+
+        await started.Task.WaitAsync(Timeout);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Timeout));
+        Assert.True(first.IsCanceled);
+        Assert.False(second.IsCompleted);
+        Assert.False(secondInvoked);
+
+        hang.Set();
+
+        Assert.Equal("second", await second.WaitAsync(Timeout));
+        Assert.True(secondInvoked);
+        Assert.Equal("third", await executor.ExecuteAsync("3", (_, _) => Task.FromResult("third"), CancellationToken.None).WaitAsync(Timeout));
+    }
 }

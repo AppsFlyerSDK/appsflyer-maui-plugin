@@ -11,6 +11,8 @@ public sealed partial class AppsFlyerSdk
 {
     private readonly RpcBridge _bridge;
     private readonly object _initGate = new();
+    private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task _lifecycleTail;
     private Task? _initTask;
     private string? _initDevKey;
     private string? _initAppId;
@@ -23,6 +25,7 @@ public sealed partial class AppsFlyerSdk
     internal AppsFlyerSdk(RpcBridge bridge)
     {
         _bridge = bridge;
+        _lifecycleTail = _initialized.Task;
         // Both platform facades are always constructed (never null); calls throw on the wrong OS.
 #pragma warning disable CA1416
         Android = new AndroidApi(_bridge);
@@ -118,6 +121,23 @@ public sealed partial class AppsFlyerSdk
             ("appId", RpcBridge.CurrentPlatform == "ios" ? appId : null));
 
         await _bridge.InvokeAsync("init", initParams).ConfigureAwait(false);
+        _initialized.TrySetResult();
+    }
+
+    /// <summary>
+    /// Runs lifecycle RPCs in call order, none before the first successful <see cref="Init"/>;
+    /// native drops launch / deep-link data that arrives before init.
+    /// </summary>
+    internal Task RunAfterInit(Func<Task> action)
+    {
+        lock (_initGate)
+            return _lifecycleTail = RunAfter(_lifecycleTail, action);
+
+        static async Task RunAfter(Task previous, Func<Task> action)
+        {
+            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await action().ConfigureAwait(false);
+        }
     }
 
     public async Task<string?> GenerateInviteLink(
@@ -137,7 +157,7 @@ public sealed partial class AppsFlyerSdk
 
         var map = RpcJson.Object(
             ("parameters", parameters),
-            ("awaitResponse", RpcBridge.CurrentPlatform == "android" ? true : null));
+            ("awaitResponse", true));
 
         var envelope = await _bridge.InvokeAsync("generateInviteLink", map, cancellationToken).ConfigureAwait(false);
         return RpcBridge.ReadString(envelope);
@@ -207,8 +227,9 @@ public sealed partial class AppsFlyerSdk
 
     private static string ResolvePluginVersion() =>
         typeof(AppsFlyerSdk).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
-            .InformationalVersion.Split('+')[0];
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+        ?? typeof(AppsFlyerSdk).Assembly.GetName().Version?.ToString()
+        ?? "0.0.0";
 
     private sealed class ReplayEvent<T>
         where T : EventArgs

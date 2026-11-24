@@ -59,6 +59,27 @@ public sealed class EventPipelineTests
     }
 
     [Fact]
+    public void Unknown_or_malformed_native_events_log_a_warning_without_payload()
+    {
+        var bridge = new RpcBridge();
+        var logger = new CapturingLogger();
+        bridge.Logger = logger;
+
+        bridge.HandleNativeEventJson("""{"event":"totallyUnknownEvent","data":{"af_status":"secret-status"}}""");
+        bridge.HandleNativeEventJson("""{"event":"onConversionDataSuccess","data":{"af_status":"secret-status",""");
+
+        Assert.Equal(2, logger.Entries.Count);
+        Assert.All(logger.Entries, entry =>
+        {
+            Assert.Equal(LogLevel.Warning, entry.Level);
+            Assert.Null(entry.Exception);
+            Assert.DoesNotContain("secret-status", entry.Message, StringComparison.Ordinal);
+        });
+        Assert.Contains("totallyUnknownEvent", logger.Entries[0].Message, StringComparison.Ordinal);
+        Assert.Contains("malformed", logger.Entries[1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Transport_events_reach_sdk_subscribers()
     {
         var transport = new FakeRpcTransport();

@@ -172,7 +172,8 @@ internal sealed class RpcBridge
                 ev.ValueKind == JsonValueKind.String)
             {
                 doc.RootElement.TryGetProperty("data", out var data);
-                switch (ev.GetString())
+                var eventName = ev.GetString();
+                switch (eventName)
                 {
                     case "onConversionDataSuccess":
                         ConversionDataSuccess?.Invoke(new ConversionDataEventArgs(RpcJson.ToDictionary(data)));
@@ -187,12 +188,16 @@ internal sealed class RpcBridge
                     case "onSessionReady":
                         SessionReady?.Invoke(new SessionReadyEventArgs());
                         break;
+                    default:
+                        Logger.LogWarning("AppsFlyer dropped unknown native event {EventName}", eventName);
+                        break;
                 }
             }
         }
         catch (JsonException)
         {
-            // Ignore malformed native event JSON.
+            // Never log payload values.
+            Logger.LogWarning("AppsFlyer dropped malformed native event JSON");
         }
     }
 

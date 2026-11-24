@@ -175,6 +175,25 @@ public sealed class InitAsyncTests : IDisposable
         Assert.Equal(["setPluginInfo", "init"], inner.Requests.Select(r => Field(r, "method")));
     }
 
+    [Fact]
+    public async Task Lifecycle_rpcs_before_Init_run_in_order_after_Init_and_later_ones_run_at_once()
+    {
+        var transport = new FakeRpcTransport();
+        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
+
+        var collect = sdk.RunAfterInit(() => sdk.Bridge.InvokeAsync("collectDataFromLauncherActivity"));
+        var session = sdk.RunAfterInit(() => sdk.Bridge.InvokeAsync("logSession"));
+        Assert.Empty(transport.Requests);
+
+        await sdk.Init("test-dev-key").WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.WhenAll(collect, session).WaitAsync(TimeSpan.FromSeconds(5));
+        await sdk.RunAfterInit(() => sdk.Bridge.InvokeAsync("collectDataFromLauncherActivity")).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(
+            ["setPluginInfo", "init", "collectDataFromLauncherActivity", "logSession", "collectDataFromLauncherActivity"],
+            transport.Requests.Select(r => Field(r, "method")));
+    }
+
     private static string? Field(string requestJson, string name) =>
         JsonElement.Parse(requestJson).GetProperty(name).GetString();
 }

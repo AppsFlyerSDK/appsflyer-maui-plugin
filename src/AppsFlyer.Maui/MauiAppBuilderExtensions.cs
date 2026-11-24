@@ -9,7 +9,7 @@ public static class MauiAppBuilderExtensions
 {
     /// <summary>
     /// Registers <see cref="AppsFlyerSdk.Default"/> in DI and attaches platform lifecycle RPCs.
-    /// Does not init or start the SDK — call those from app code.
+    /// Does not init or start the SDK — call those from app code. Lifecycle RPCs wait for the first successful Init.
     /// C# SDK events stay on the native callback thread (not the UI thread).
     /// </summary>
     public static MauiAppBuilder UseAppsFlyer(this MauiAppBuilder builder)
@@ -112,7 +112,7 @@ public static class MauiAppBuilderExtensions
     {
         try
         {
-            await action().ConfigureAwait(false);
+            await AppsFlyerSdk.Default.RunAfterInit(action).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
