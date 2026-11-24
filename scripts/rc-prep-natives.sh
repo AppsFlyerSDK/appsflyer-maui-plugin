@@ -17,6 +17,7 @@ GRADLE="native/android/shim/build.gradle.kts"
 ANDROID_CSPROJ="src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Android.csproj"
 VERSIONS_MD="native/ios/VERSIONS.md"
 FW="native/ios/frameworks"
+AF_TEAM_ID="6UQAD4B3U2"
 
 ver_ok() {
   [[ "$1" =~ ^[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z.+-]+)?$ ]]
@@ -46,7 +47,30 @@ bump_android() {
     -e "s|(Include=\"com\\.appsflyer:af-android-sdk-base\" Version=\")[^\"]+(\")|\1${base}\2|" \
     "$ANDROID_CSPROJ"
   rm -f "${ANDROID_CSPROJ}.bak"
+  # sed exits 0 even when a pattern matches nothing; fail loudly if any pin is missing.
+  local pin
+  for pin in "af-android-plugin-bridge:${bridge}\"" "af-android-sdk:${sdk}\""; do
+    grep -qF "$pin" "$GRADLE" || { echo "Pin not updated in $GRADLE: $pin" >&2; exit 1; }
+  done
+  for pin in \
+    "Include=\"com.appsflyer:af-android-plugin-bridge\" Version=\"${bridge}\"" \
+    "Include=\"com.appsflyer:af-android-sdk\" Version=\"${sdk}\"" \
+    "Include=\"com.appsflyer:af-android-sdk-base\" Version=\"${base}\""; do
+    grep -qF "$pin" "$ANDROID_CSPROJ" || { echo "Pin not updated in $ANDROID_CSPROJ: $pin" >&2; exit 1; }
+  done
   grep -n "af-android" "$GRADLE" "$ANDROID_CSPROJ"
+}
+
+# Frameworks must be Apple-signed by AppsFlyer's team (macOS only; codesign is absent on Linux).
+verify_ios_signature() {
+  local fw="$1" out
+  codesign --verify --strict "$fw" || { echo "Invalid code signature: $fw" >&2; exit 1; }
+  out="$(codesign -dv --verbose=2 "$fw" 2>&1)"
+  grep -qxF "TeamIdentifier=${AF_TEAM_ID}" <<< "$out" || {
+    echo "Unexpected TeamIdentifier for $fw (want ${AF_TEAM_ID}):" >&2
+    grep '^TeamIdentifier=' <<< "$out" >&2 || true
+    exit 1
+  }
 }
 
 refresh_ios() {
@@ -69,6 +93,13 @@ refresh_ios() {
   fi
   test -d "$FW/lib/AppsFlyerLib.xcframework"
   test -d "$FW/rpc-static/AppsFlyerRPC.xcframework"
+
+  if command -v codesign >/dev/null; then
+    verify_ios_signature "$FW/lib/AppsFlyerLib.xcframework"
+    verify_ios_signature "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  else
+    echo "WARNING: codesign not available; skipping XCFramework signature verification" >&2
+  fi
 
   # Refresh the pin table + download commands in VERSIONS.md (awk: portable vs BSD/GNU sed).
   awk -v lib="$lib_ver" -v rpc="$rpc_ver" '
@@ -107,9 +138,8 @@ if [[ -n "$ANDROID_SDK" || -n "$ANDROID_BRIDGE" ]]; then
   ver_ok "$ANDROID_BRIDGE" || { echo "Bad ANDROID_BRIDGE: $ANDROID_BRIDGE" >&2; exit 1; }
   if [[ -z "$ANDROID_SDK_BASE" ]]; then
     ANDROID_SDK_BASE="$(resolve_sdk_base "$ANDROID_SDK")"
-  else
-    ver_ok "$ANDROID_SDK_BASE" || { echo "Bad ANDROID_SDK_BASE: $ANDROID_SDK_BASE" >&2; exit 1; }
   fi
+  ver_ok "$ANDROID_SDK_BASE" || { echo "Bad ANDROID_SDK_BASE: $ANDROID_SDK_BASE" >&2; exit 1; }
   bump_android "$ANDROID_SDK" "$ANDROID_BRIDGE" "$ANDROID_SDK_BASE"
 fi
 
