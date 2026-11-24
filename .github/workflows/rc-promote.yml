@@ -10,10 +10,6 @@ on:
     branches:
       - main
 
-concurrency:
-  group: rc-promote-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -23,6 +19,10 @@ env:
 jobs:
   prepare-for-production:
     name: Prepare release for production
+    # Job-level: unrelated `labeled` events skip this job and never cancel a promote mid-flight.
+    concurrency:
+      group: rc-promote-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     # Same-repo only: fork PRs get a read-only token and are never release branches.
     if: >-
       github.event.label.name == 'pass QA ready for deploy' &&
@@ -79,6 +79,17 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 0
+
+      - name: Verify checkout matches smoke-verified SHA
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          ACTUAL="$(git rev-parse HEAD)"
+          if [[ "$ACTUAL" != "$EXPECTED_SHA" ]]; then
+            echo "::error::Branch head $ACTUAL is not the smoke-verified $EXPECTED_SHA; a commit landed after smoke. Re-run rc-smoke, then re-apply the label."
+            exit 1
+          fi
 
       - name: Compute production version
         id: compute-version
@@ -187,12 +198,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
-        uses: slackapi/slack-github-action@v3
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": "<!here>\n:warning: *MAUI promote-release blocked*\n\nPR: ${{ github.event.pull_request.html_url }}\nBranch: ${{ github.event.pull_request.head.ref }}\n\nThe promote workflow could not prepare the release branch for production. Common causes:\n• `rc-smoke/nuget.org` is missing or red on the PR head SHA — bump to `rcN+1` and rerun RC-release.\n• The version-strip push was rejected (branch protection or stale ref).\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              "text": ${{ toJSON(format('<!here>{0}:warning: *MAUI promote-release blocked*{0}{0}PR: {1}{0}Branch: {2}{0}{0}The promote workflow could not prepare the release branch for production. Common causes:{0}• `rc-smoke/nuget.org` is missing or red on the PR head SHA, or a commit landed after smoke; bump to `rcN+1` and rerun RC-release.{0}• The version-strip push was rejected (branch protection or stale ref).{0}{0}Run: {3}/{4}/actions/runs/{5}', fromJSON('"\n"'), github.event.pull_request.html_url, github.event.pull_request.head.ref, github.server_url, github.repository, github.run_id)) }}
             }

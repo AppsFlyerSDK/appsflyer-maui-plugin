@@ -26,6 +26,11 @@ on:
         required: false
         type: boolean
         default: false
+      allow_existing_nuget:
+        description: 'Allow publishing GitHub release when NuGet packages already exist on nuget.org (recovery mode)'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: production-release
@@ -69,8 +74,14 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$DRY_RUN" != "true" && "$GITHUB_REF_FULL" != "refs/heads/main" ]]; then
+            echo "::error::Production publish must be dispatched from main (got $GITHUB_REF_FULL); use dry_run=true for other refs"
+            exit 1
+          fi
           PROPS="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
           if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_VERSION" != "$PROPS" ]]; then
             echo "::error::Input version '$INPUT_VERSION' does not match Directory.Build.props '$PROPS'"
@@ -88,6 +99,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          ALLOW_EXISTING_NUGET: ${{ inputs.allow_existing_nuget && 'true' || 'false' }}
         run: |
           set -euo pipefail
           fail_or_warn() { if [[ "$DRY_RUN" == "true" ]]; then echo "::warning::$1 (continuing: dry run)"; else echo "::error::$1"; exit 1; fi; }
@@ -99,7 +111,11 @@ jobs:
           code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/appsflyer.maui/index.json")"
           case "$code" in
             200) if jq -e --arg v "$VERSION" '.versions | index($v)' /tmp/nuget-index.json >/dev/null; then
-                   fail_or_warn "AppsFlyer.Maui $VERSION is already on nuget.org"
+                   if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
+                     echo "::warning::AppsFlyer.Maui $VERSION is already on nuget.org (continuing: allow_existing_nuget recovery mode)"
+                   else
+                     fail_or_warn "AppsFlyer.Maui $VERSION is already on nuget.org"
+                   fi
                  fi ;;
             404) ;;
             *) echo "::error::nuget.org returned HTTP $code"; exit 1 ;;
@@ -231,7 +247,7 @@ jobs:
           cat release_notes.md
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           tag_name: ${{ needs.validate-release.outputs.version }}
           target_commitish: ${{ needs.validate-release.outputs.ref }}
@@ -329,7 +345,7 @@ jobs:
                 echo ""
                 echo "*Sources:*"
                 echo ":github: Tree: <https://github.com/$REPO/tree/main>"
-                echo ":github: Release: <https://github.com/$REPO/releases/tag/v$VER>"
+                echo ":github: Release: <https://github.com/$REPO/releases/tag/$VER>"
                 echo ":github: Run: <$RUN_URL>"
                 echo ":nuget: <https://www.nuget.org/packages/AppsFlyer.Maui/$VER>"
               fi
@@ -365,7 +381,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Send Slack notification
-        uses: slackapi/slack-github-action@v3
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}
