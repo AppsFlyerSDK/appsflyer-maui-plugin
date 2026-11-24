@@ -41,22 +41,22 @@ Job names inside the files can differ from stage IDs. Check the YAML before you 
 
 - Registry: nuget.org. Packages: `AppsFlyer.Maui`, `AppsFlyer.Maui.Bindings.Android`, `AppsFlyer.Maui.Bindings.iOS`, one shared version from `Directory.Build.props`.
 - RC version format: `7.0.4-rc.1`, regex `^\d+\.\d+\.\d+-rc\.\d+$`. Placeholder only; the workflows template the real value.
-- Scenario runner: `scripts/af-scenario-runner.sh`, copied from the tooling repo at `<tooling-tag>`.
+- Scenario runner: `scripts/af-scenario-runner.sh`, copied from the tooling repo at commit `c99620093d4f9e8eac385936217cab422575b2ff` (the repo has no tags). The header in the script records this pin and the local ports applied on top of it.
 - Plans: `.af-e2e/test-plan.json` (E2E) and `.af-smoke/rc-test-plan.json` (smoke).
 - QA app: package/bundle `com.appsflyer.engagement` (shared with Flutter/RN/Capacitor QA), URL scheme `afqa-maui://`.
-- Runner labels: `ubuntu-latest` (Android jobs, publish, promote, release) and `macos-15` (iOS jobs).
+- Runner labels: `ubuntu-latest` (Android E2E, promote, and the lightweight validate, release, and notify jobs) and `macos-15` (iOS E2E, `publish-rc`, and `publish-to-nuget`).
 
 ## Expected PR checks
 
-A healthy RC PR has all of these green before promotion:
+A healthy RC PR needs this check green before promotion:
 
-- Android E2E
-- iOS E2E
 - `rc-smoke/nuget.org`, posted by `rc-smoke.yml` after the RC is live on NuGet
+
+Android E2E and iOS E2E are jobs inside the `rc-release.yml` dispatch run, not PR checks. They gate publish through `pre-publish-gate`.
 
 `RC-PROMOTE` checks `rc-smoke/nuget.org` specifically before it strips `-rc.N`. `success` is the only accepted result; `skipped` and missing fail the promote.
 
-Unit tests and build checks from `.github/workflows/ci.yml` (`net10.0` only) are informational for the RC and don't gate publish.
+The `run-ci` job in `rc-release.yml` runs the unit tests and build checks (`net10.0` only). `pre-publish-gate` requires `run-ci` to be `success` or `skipped`, plus both E2E jobs `success`, before `publish-rc` runs. A failed `run-ci` blocks the RC publish.
 
 ## When smoke runs and when it doesn't
 
@@ -81,5 +81,5 @@ Trusted Publishing policies on nuget.org must allow `.github/workflows/rc-releas
 - Don't add release stages that aren't in the tooling `rc-release-contract.md`.
 - Don't bypass `RC-PROMOTE` by pushing a version-strip commit to the release branch.
 - Don't republish the same RC version. Bump to `rc.N+1` and rerun.
-- Don't edit `scripts/af-scenario-runner.sh` in place. Refresh it from the tooling repo at a new tag.
+- Don't edit `scripts/af-scenario-runner.sh` in place. Refresh it from the tooling repo at a new commit SHA, then update the `PINNED:` header and re-apply or drop the local ports it lists.
 - Don't copy contract text into this skill. Link to the tooling repo.

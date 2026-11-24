@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Release candidates** (`7.0.4-rc.N`, upcoming): the RC pipeline publishes these to NuGet before a production release. Each RC is smoke-tested from the registry. RC versions are never republished; a fix ships as `rc.N+1`. See the [release user manual](docs/RELEASE_USER_MANUAL.md).
 - **Stable** (`7.0.4` and later): published after an RC passes QA and the promote PR merges.
 
-## [Unreleased]
+## Unreleased
 
 ### Added
 
@@ -23,7 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Release candidates use the `7.0.4-rc.N` format on NuGet, ahead of the first RC publish.
 
-## [7.0.4-preview]
+## 7.0.4-preview
 
 Preview build. Native SDKs: AppsFlyer Android SDK `7.0.4` (bridge `7.0.13`), AppsFlyer iOS SDK `7.0.4` (RPC `7.0.41`). Pins are tracked in [UPDATING](docs/UPDATING.md#where-the-versions-live) and [`native/ios/VERSIONS.md`](native/ios/VERSIONS.md).
 

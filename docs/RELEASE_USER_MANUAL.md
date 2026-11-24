@@ -19,7 +19,6 @@ Scope: this manual covers the RC pipeline through the production publish workflo
 
 - Write access to the plugin repo on GitHub.
 - Repo secrets set. Ask an admin if one is missing.
-- A tooling tag chosen for the scenario runner (see [Tooling pin](#tooling-pin)).
 - The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). You can leave them as-is, or pass the optional native inputs in step 1 so `RC-PREP` bumps Android Maven pins and refreshes the committed iOS XCFrameworks on the release branch.
 
 ### Secrets
@@ -48,18 +47,21 @@ The first successful OIDC login activates each policy from â€œpartially activeâ€
 
 | Stage | Platform | Runner label |
 | --- | --- | --- |
-| `RC-PREP`, `RC-PUBLISH`, `RC-PROMOTE`, `RC-RELEASE` | n/a | `ubuntu-latest` |
+| `RC-PREP`, `RC-PROMOTE` | n/a | `ubuntu-latest` |
+| `RC-PUBLISH` (`publish-rc`), `RC-RELEASE` (`publish-to-nuget`) | n/a | `macos-15` |
 | `RC-E2E`, `RC-SMOKE` | Android | `ubuntu-latest` (emulator via `reactivecircus/android-emulator-runner`) |
 | `RC-E2E`, `RC-SMOKE` | iOS | `macos-15` |
+
+`RC-RELEASE` also runs its lightweight validate, release, and notify jobs on `ubuntu-latest`.
 
 The iOS binding targets `net10.0-ios26.0`, which needs the Xcode 26 platform pack. Confirm the `macos-15` image has a matching Xcode before the first run. All jobs pick the .NET SDK from `global.json`.
 
 ### Tooling pin
 
-The scenario runner and plan schemas come from the tooling repo, pinned to a tag so a tooling change can't break an RC mid-flight.
+The scenario runner and plan schemas come from the tooling repo, pinned to a commit so a tooling change can't break an RC mid-flight.
 
-- Pin: `TOOLING_TAG=<tooling-tag>` (a `vX.Y.Z` tag from `appsflyer-mobile-plugin-tooling`). The tooling repo has no tags yet, so this is a placeholder until the first one is cut.
-- `scripts/af-scenario-runner.sh` is a copy of the tooling script at that tag. Don't edit it in place; refresh it from the tooling repo and record the tag in the [changelog](../CHANGELOG.md).
+- Pin: `AppsFlyerSDK/appsflyer-mobile-plugin-tooling@c99620093d4f9e8eac385936217cab422575b2ff`, recorded in the `PINNED:` header of `scripts/af-scenario-runner.sh`. The tooling repo has no tags or releases.
+- `scripts/af-scenario-runner.sh` is a copy of the tooling script at that commit, plus the local ports listed in its header. Don't edit it in place; refresh it from the tooling repo and record the new commit SHA in the [changelog](../CHANGELOG.md).
 - Plans: `.af-e2e/test-plan.json` (E2E) and `.af-smoke/rc-test-plan.json` (smoke).
 
 ## Stage map

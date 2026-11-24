@@ -35,6 +35,10 @@ cd native/ios/frameworks
 rm -rf lib/AppsFlyerLib.xcframework rpc-static/AppsFlyerRPC.xcframework
 unzip -q _zips/AppsFlyerLib.xcframework.zip -d lib/
 unzip -q _zips/AppsFlyerRPC-static.xcframework.zip -d rpc-static/
+# Some RPC zips unpack as AppsFlyerRPC-static.xcframework; the product path is AppsFlyerRPC.xcframework.
+if [[ ! -d rpc-static/AppsFlyerRPC.xcframework && -d rpc-static/AppsFlyerRPC-static.xcframework ]]; then
+  mv rpc-static/AppsFlyerRPC-static.xcframework rpc-static/AppsFlyerRPC.xcframework
+fi
 ```
 
 ## Asset notes

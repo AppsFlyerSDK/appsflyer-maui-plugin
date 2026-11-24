@@ -31,7 +31,7 @@ At runtime, `RpcBridge.InvokeAsync` (in `src/AppsFlyer.Maui/Rpc/RpcBridge.cs`) l
 
 ## Before you start
 
-- **.NET SDK.** `global.json` pins `10.0.403` (`rollForward: latestFeature`, `allowPrerelease: true`). The Makefile forces `DOTNET_ROOT=$HOME/.dotnet` when `~/.dotnet/dotnet` exists, because the system install at `/usr/local/share/dotnet` often has SDK 9 only. When you run `dotnet` by hand, put `~/.dotnet` first: `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH`.
+- **.NET SDK.** `global.json` pins `10.0.403` (`rollForward: latestFeature`). The Makefile forces `DOTNET_ROOT=$HOME/.dotnet` when `~/.dotnet/dotnet` exists, because the system install at `/usr/local/share/dotnet` often has SDK 9 only. When you run `dotnet` by hand, put `~/.dotnet` first: `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH`.
 - **Xcode.** The iOS TFM is `net10.0-ios26.0`, pinned to match Xcode 26.0.1 (comment in `src/AppsFlyer.Maui.Bindings.iOS/AppsFlyer.Maui.Bindings.iOS.csproj`).
 - **Android.** `ANDROID_HOME` defaults to `~/Library/Android/sdk`. `make run-android` boots the AVD `Medium_Phone_API_36.1` unless you pass `AVD=<name>`.
 - **Credentials.** Copy `.env.example` to `.env` and set `AF_DEV_KEY` and `AF_APPLE_APP_ID`. The sample build fails without them. For `make update-schema`, uncomment and set the `# GH_TOKEN=` entry from `.env.example` (or use `gh auth login`).
@@ -62,7 +62,7 @@ At runtime, `RpcBridge.InvokeAsync` (in `src/AppsFlyer.Maui/Rpc/RpcBridge.cs`) l
 
 ### Keep the NuGet pins aligned
 
-The binding pulls Kotlin and Play Integrity from Microsoft NuGets instead of Maven AARs: `Xamarin.Kotlin.StdLib 2.4.0.1`, `Xamarin.Google.Android.Play.Integrity 1.6.0.4`, and `Xamarin.AndroidX.Annotation 1.10.0.1`. `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` also pins AndroidX for the android TFM to line up with `Microsoft.Maui.Controls 10.0.110`: Fragment and Fragment.Ktx `1.9.0`, Lifecycle.LiveData, LiveData.Core, and Process `2.11.0.1`, and Collection.Jvm and Collection.Ktx `1.6.0.1`. If a new SDK drags in newer AndroidX packages and restore fails with NU1107, or R8 reports duplicate classes such as `FragmentKt`, bump these pins in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj`.
+The binding pulls Kotlin and Play Integrity from Microsoft NuGets instead of Maven AARs: `Xamarin.Kotlin.StdLib 2.4.0.1`, `Xamarin.Google.Android.Play.Integrity 1.6.0.4`, and `Xamarin.AndroidX.Annotation 1.10.0.1`. `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` also pins AndroidX for the android TFM to line up with `Microsoft.Maui.Controls 10.0.110`: `Xamarin.AndroidX.Fragment.Ktx 1.9.0`, `Xamarin.AndroidX.Lifecycle.LiveData 2.11.0.1`, `Xamarin.AndroidX.Lifecycle.Process 2.11.0.1`, and `Xamarin.AndroidX.Collection.Ktx 1.6.0.1`. If a new SDK drags in newer AndroidX packages and restore fails with NU1107, or R8 reports duplicate classes such as `FragmentKt`, bump these pins in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj`.
 
 Min API levels differ by layer: the shim and the binding say 21, `AppsFlyer.Maui` and the sample say 23 because `androidx.tracing` in the SDK graph declares minSdk 23.
 
