@@ -286,10 +286,10 @@
         },
         {
           "id": "custom_event_http_200",
-          "description": "Custom event request returns HTTP 200",
+          "description": "Custom event request returns HTTP 200 (4th 200 after the 3 standard launch events; the phase_1 baseline is 3)",
           "type": "count_matches",
           "pattern": "response code:200 OK|response_status=200",
-          "minimum": 1,
+          "minimum": 4,
           "fail_action": "fail"
         },
         {
@@ -335,16 +335,22 @@
         },
         {
           "id": "user_id_in_payload",
-          "description": "Post-start event payload carries customer_user_id",
+          "description": "customer_user_id propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so assert QA identity event + HTTP 200)",
           "type": "regex_match",
-          "pattern": "customer_user_id[ =:]+e2e_user_42",
+          "pattern": {
+            "android": "(preparing data:|\"customer_user_id\"|\"appUserId\"|\"af_customer_user_id\").*e2e_user_42",
+            "ios": "\\[AF_QA\\]\\[logEvent\\] name=af_qa_identity_check.*customer_user_id: e2e_user_42"
+          },
           "fail_action": "fail"
         },
         {
           "id": "additional_data_in_payload",
-          "description": "Post-start event payload contains additional data tenant key",
-          "type": "log_contains",
-          "pattern": "tenant",
+          "description": "additional data tenant key propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so assert QA identity event + HTTP 200)",
+          "type": "regex_match",
+          "pattern": {
+            "android": "(preparing data:.*tenant|\"tenant\" ?: ?\"qa_eu\")",
+            "ios": "\\[AF_QA\\]\\[logEvent\\] name=af_qa_identity_check.*tenant: qa_eu"
+          },
           "fail_action": "fail"
         },
         {
@@ -360,10 +366,10 @@
         },
         {
           "id": "identity_event_http_200",
-          "description": "Identity check event receives HTTP 200",
+          "description": "Identity check event receives HTTP 200 (5th 200: 3 standard events + custom event + identity check)",
           "type": "count_matches",
           "pattern": "response code:200 OK|response_status=200",
-          "minimum": 1,
+          "minimum": 5,
           "fail_action": "fail"
         }
       ]
@@ -392,20 +398,21 @@
         },
         {
           "id": "suppressed_event_no_http",
-          "description": "While stopped, af_qa_suppressed must not produce an HTTP 200 response",
+          "description": "While stopped, af_qa_suppressed must never appear in a native outgoing request payload (the QA app's own [AF_QA][logEvent] line is expected and not matched)",
           "type": "absent",
+          "regex": true,
           "patterns": [
-            "af_qa_suppressed.*response code:200",
-            "af_qa_suppressed.*response_status=200"
+            "preparing data:.*af_qa_suppressed",
+            "eventName[^a-zA-Z0-9_]+af_qa_suppressed"
           ],
           "fail_action": "fail"
         },
         {
           "id": "resumed_event_http_200",
-          "description": "After stop(false), af_qa_resumed produces HTTP 200",
+          "description": "After stop(false), af_qa_resumed produces HTTP 200 (6th 200: 3 standard events + custom + identity + resumed; suppressed sends none)",
           "type": "count_matches",
           "pattern": "response code:200 OK|response_status=200",
-          "minimum": 1,
+          "minimum": 6,
           "fail_action": "fail"
         },
         {

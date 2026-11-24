@@ -172,16 +172,46 @@ mkdir -p "$REPORT_DIR"
 REPORT_FILE="${REPORT_DIR}/${RUN_ID}.json"
 PHASE_RESULTS="[]"
 
+# ─── Secret redaction ────────────────────────────────────────────────────────
+
+# redact_secrets <file>: rewrites the file in place, replacing dev-key values with REDACTED.
+# Covers `AF_DEV_KEY|DEV_KEY|appsflyerKey` key/value pairs (plain, JSON, escaped JSON) and any
+# literal AF_DEV_KEY/DEV_KEY value from the environment or a local .env file.
+redact_secrets() {
+  local file="$1" tmp secret esc
+  [[ -f "$file" ]] || return 0
+  tmp="${file}.redact.$$"
+  sed -E 's/(AF_DEV_KEY|DEV_KEY|appsflyerKey)([\\":= ]+)[^\\",} ]+/\1\2REDACTED/g' "$file" > "$tmp" || { rm -f "$tmp"; return 0; }
+  mv "$tmp" "$file"
+
+  local secrets=("${AF_DEV_KEY:-}" "${DEV_KEY:-}")
+  if [[ -f .env ]]; then
+    while IFS= read -r secret; do
+      secret="${secret#*=}"; secret="${secret%\"}"; secret="${secret#\"}"; secret="${secret%\'}"; secret="${secret#\'}"
+      secrets+=("$secret")
+    done < <(grep -E '^(export )?(AF_DEV_KEY|DEV_KEY)=' .env 2>/dev/null || true)
+  fi
+  for secret in "${secrets[@]}"; do
+    [[ ${#secret} -ge 8 ]] || continue
+    esc=$(printf '%s' "$secret" | sed 's/[][\/.^$*+?(){}|&]/\\&/g')
+    sed -E "s/${esc}/REDACTED/g" "$file" > "$tmp" && mv "$tmp" "$file"
+  done
+  rm -f "$tmp"
+}
+
 # ─── Platform helpers ────────────────────────────────────────────────────────
 
 # --- Android ---
 
 android_get_device() {
-  adb devices | grep -w "device" | head -1 | awk '{print $1}'
+  adb devices | grep -w "device" | head -1 | awk '{print $1}' || true
 }
 
 android_is_installed() {
-  adb shell pm list packages 2>/dev/null | grep -q "$PACKAGE_NAME"
+  # Capture first: `grep -q` exiting early SIGPIPEs the producer (exit 141 under pipefail).
+  local pkgs
+  pkgs=$(adb shell pm list packages 2>/dev/null | tr -d '\r' || true)
+  grep -qxF "package:${PACKAGE_NAME}" <<< "$pkgs"
 }
 
 android_uninstall() {
@@ -258,6 +288,7 @@ android_is_alive() {
 
 IOS_UDID=""
 IOS_LAST_PID=""
+IOS_LAUNCH_START=""
 
 ios_get_booted_udid() {
   xcrun simctl list devices booted -j 2>/dev/null | \
@@ -276,7 +307,10 @@ ios_ensure_udid() {
 }
 
 ios_is_installed() {
-  xcrun simctl listapps "$IOS_UDID" 2>/dev/null | grep -q "$PACKAGE_NAME" 2>/dev/null
+  local apps
+  apps=$(xcrun simctl listapps "$IOS_UDID" 2>/dev/null || true)
+  # listapps prints a plist; the bundle id shows up as a quoted key or a CFBundleIdentifier value.
+  grep -qE "(^|[^A-Za-z0-9._-])${PACKAGE_NAME//./\\.}([^A-Za-z0-9._-]|$)" <<< "$apps"
 }
 
 ios_uninstall() {
@@ -312,6 +346,8 @@ ios_launch() {
   # `simctl install` can return before FrontBoard registers the app (slow CI
   # runners, right after uninstall), so retry only that error.
   local out attempt
+  # Local time, the format `log show --start` expects; anchors the log window at launch.
+  IOS_LAUNCH_START=$(date '+%Y-%m-%d %H:%M:%S')
   for attempt in 1 2 3 4 5; do
     out=$(xcrun simctl launch "$IOS_UDID" "$PACKAGE_NAME" 2>&1 || true)
     [[ "$out" == *"unknown to FrontBoard"* ]] || break
@@ -356,8 +392,8 @@ ios_collect_logs() {
   # Strategy 2: Always also append simctl log show output. The file logger
   # only carries [AF_QA] lines; SDK HTTP traffic (response code:200, etc.)
   # only shows up via os_log and is required by count_matches checks.
-  # Window is 240s so back-to-back phases (cold launch -> 60s settle -> deep
-  # link -> 12s wait) still fit. The grep filter also captures URL-open
+  # The window starts at the recorded launch time (fallback: last 300s) so slow
+  # runners can't drop early launch lines. The grep filter also captures URL-open
   # events from CoreSimulatorBridge / launchservices so deep-link triage has
   # something to look at when onDeepLinking doesn't fire.
   #
@@ -367,12 +403,20 @@ ios_collect_logs() {
   # when PID is unknown (first phase before launch, or `simctl launch`
   # failed to print one).
   log_debug "Appending simctl log show output"
-  local predicate_args=()
+  # Phases such as the iOS deep-link relaunch restart the app outside ios_launch, so refresh the
+  # PID from the live process; keep the last known PID only when the app is no longer running.
+  local live_pid
+  live_pid=$(ios_get_pid || true)
+  if [[ "$live_pid" =~ ^[0-9]+$ ]]; then IOS_LAST_PID="$live_pid"; fi
+  local predicate_args=() time_args=(--last 300s)
   if [[ -n "$IOS_LAST_PID" ]]; then
     predicate_args=(--predicate "processIdentifier == $IOS_LAST_PID")
   fi
+  if [[ -n "$IOS_LAUNCH_START" ]]; then
+    time_args=(--start "$IOS_LAUNCH_START")
+  fi
   xcrun simctl spawn "$IOS_UDID" log show \
-    --last 240s --style compact ${predicate_args[@]+"${predicate_args[@]}"} 2>&1 | \
+    "${time_args[@]}" --style compact ${predicate_args[@]+"${predicate_args[@]}"} 2>&1 | \
     grep -E "${LOG_TAG}|appsflyer|CFNetwork:Summary|response_status|response code|Opening URL|launchservices|openURL|continueUserActivity" >> "$log_file" || true
 
   # Best-effort screenshot for failure triage (no-op if nothing booted).
@@ -585,13 +629,14 @@ validate_check() {
   fail_action=$(echo "$check_json" | jq -r '.fail_action // "fail"')
   local fail_status="FAIL"
   [[ "$fail_action" == "warn" ]] && fail_status="WARN"
+  local pattern_jq='if (.pattern | type) == "object" then (.pattern[$p] // "") else (.pattern // "") end'
 
   log_debug "Validating check: $check_id ($check_type)"
 
   case "$check_type" in
 
     log_contains)
-      pattern=$(echo "$check_json" | jq -r '.pattern')
+      pattern=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$pattern_jq")
       local match
       match=$(grep -F "$pattern" "$log_file" 2>/dev/null | head -1 || true)
       if [[ -n "$match" ]]; then
@@ -607,18 +652,22 @@ validate_check() {
             jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | head -c 500)" \
               '{status: "PASS", evidence: $evidence}'
           else
-            echo "{\"status\":\"${fail_status}\",\"evidence\":\"Pattern found but payload check failed: ${payload_field} != ${payload_expected}\"}"
+            jq -n --arg status "$fail_status" \
+              --arg evidence "Pattern found but payload check failed: ${payload_field} != ${payload_expected}" \
+              '{status: $status, evidence: $evidence}'
           fi
         else
-          echo "{\"status\":\"PASS\",\"evidence\":$(echo "$match" | tr -d '\000-\037' | head -c 500 | jq -Rs .)}"
+          jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | head -c 500)" \
+            '{status: "PASS", evidence: $evidence}'
         fi
       else
-        echo "{\"status\":\"${fail_status}\",\"evidence\":\"Pattern not found in logs: ${pattern}\"}"
+        jq -n --arg status "$fail_status" --arg evidence "Pattern not found in logs: ${pattern}" \
+          '{status: $status, evidence: $evidence}'
       fi
       ;;
 
     count_matches)
-      pattern=$(echo "$check_json" | jq -r '.pattern')
+      pattern=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$pattern_jq")
       local minimum
       minimum=$(echo "$check_json" | jq -r '.minimum // 1')
       local count
@@ -626,43 +675,52 @@ validate_check() {
       count="${count//[^0-9]/}"
       [[ -z "$count" ]] && count=0
       if [[ "$count" -ge "$minimum" ]]; then
-        echo "{\"status\":\"PASS\",\"evidence\":\"Found ${count} matches (minimum: ${minimum})\"}"
+        jq -n --arg evidence "Found ${count} matches (minimum: ${minimum})" \
+          '{status: "PASS", evidence: $evidence}'
       else
-        echo "{\"status\":\"${fail_status}\",\"evidence\":\"Found only ${count} matches (minimum: ${minimum})\"}"
+        jq -n --arg status "$fail_status" \
+          --arg evidence "Found only ${count} matches (minimum: ${minimum})" \
+          '{status: $status, evidence: $evidence}'
       fi
       ;;
 
     absent)
-      local patterns_json patterns_arr status evidence
+      local patterns_json patterns_arr status evidence grep_mode="-F"
       patterns_json=$(echo "$check_json" | jq -r '.patterns // []')
+      # Literal by default (patterns like "[AF_QA][logEvent] error:" contain brackets); "regex": true opts into ERE.
+      [[ "$(echo "$check_json" | jq -r '.regex // false')" == "true" ]] && grep_mode="-E"
       status="PASS"
       evidence="No forbidden patterns found"
       while IFS= read -r forbidden_pattern; do
         forbidden_pattern=$(echo "$forbidden_pattern" | jq -r '.')
         local found
-        found=$(grep -F "$forbidden_pattern" "$log_file" 2>/dev/null | head -1 || true)
+        found=$(grep "$grep_mode" -e "$forbidden_pattern" "$log_file" 2>/dev/null | head -1 || true)
         if [[ -n "$found" ]]; then
           status="FAIL"
           evidence="Forbidden pattern found: ${forbidden_pattern} -> $(echo "$found" | head -c 200)"
           break
         fi
       done < <(echo "$patterns_json" | jq -c '.[]')
-      echo "{\"status\":\"${status}\",\"evidence\":$(echo "$evidence" | jq -Rs .)}"
+      jq -n --arg status "$status" --arg evidence "$evidence" \
+        '{status: $status, evidence: $evidence}'
       ;;
 
     regex_match)
-      pattern=$(echo "$check_json" | jq -r '.pattern')
+      pattern=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$pattern_jq")
       local match
       match=$(grep -E "$pattern" "$log_file" 2>/dev/null | head -1 || true)
       if [[ -n "$match" ]]; then
-        echo "{\"status\":\"PASS\",\"evidence\":$(echo "$match" | head -c 500 | jq -Rs .)}"
+        jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | head -c 500)" \
+          '{status: "PASS", evidence: $evidence}'
       else
-        echo "{\"status\":\"FAIL\",\"evidence\":\"Regex not matched in logs: ${pattern}\"}"
+        jq -n --arg status "$fail_status" --arg evidence "Regex not matched in logs: ${pattern}" \
+          '{status: $status, evidence: $evidence}'
       fi
       ;;
 
     *)
-      echo "{\"status\":\"WARN\",\"evidence\":\"Unknown check type: ${check_type}\"}"
+      jq -n --arg evidence "Unknown check type: ${check_type}" \
+        '{status: "WARN", evidence: $evidence}'
       ;;
   esac
 }
@@ -727,7 +785,8 @@ run_phase() {
     # Poll the QA log for the auto-run-complete marker rather than always
     # sleeping the full ceiling. Use a slower interval here because each ADB
     # `run-as cat` is costly on GitHub's emulator.
-    wait_for_qa_marker "[AF_QA][AUTO_APIS] --- Auto run complete ---" "$wait_sec" 10
+    wait_for_qa_marker "[AF_QA][AUTO_APIS] --- Auto run complete ---" "$wait_sec" 10 ||
+      log_warn "App died before the auto-run marker; collecting logs and checking anyway"
   fi
 
   # Pre-actions (deep link phases: background the app, etc.)
@@ -774,7 +833,8 @@ run_phase() {
     local deep_link_marker
     deep_link_marker=$(deep_link_wait_marker "$phase_json")
     if [[ -n "$deep_link_marker" ]]; then
-      wait_for_qa_marker "$deep_link_marker" "$wait_trigger_sec" 3
+      wait_for_qa_marker "$deep_link_marker" "$wait_trigger_sec" 3 ||
+        log_warn "App died before the deep link marker; collecting logs and checking anyway"
     else
       log_info "Waiting ${wait_trigger_sec}s for deep link to propagate..."
       sleep "$wait_trigger_sec"
@@ -784,6 +844,7 @@ run_phase() {
   # Collect logs
   log_info "Collecting logs..."
   platform_collect_logs "$phase_log_file"
+  redact_secrets "$phase_log_file"
 
   local log_lines
   log_lines=$(wc -l < "$phase_log_file" 2>/dev/null | tr -d ' ')
@@ -978,6 +1039,7 @@ main() {
   # Write report
   if ! $DRY_RUN; then
     echo "$report" | jq '.' > "$REPORT_FILE"
+    redact_secrets "$REPORT_FILE"
     # Also write a latest.json symlink
     ln -sf "$(basename "$REPORT_FILE")" "${REPORT_DIR}/latest.json"
     log_info "Report saved to: $REPORT_FILE"
