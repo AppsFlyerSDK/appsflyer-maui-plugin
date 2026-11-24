@@ -8,10 +8,13 @@ cd "$ROOT"
 
 # Same as Makefile SMOKE_LOAD_ENV: env already set wins over .env.
 if [[ -f .env ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  . ./.env
-  set +a
+  for key in GH_TOKEN GITHUB_TOKEN SCHEMA_REF; do
+    [[ -n "${!key:-}" ]] && continue
+    line="$(grep -E "^(export )?${key}=" .env | tail -n 1 || true)"
+    value="${line#*=}"
+    value="${value%\"}"; value="${value#\"}"; value="${value%\'}"; value="${value#\'}"
+    [[ -n "$value" ]] && export "$key=$value"
+  done
 fi
 
 REF="${SCHEMA_REF:-main}"
