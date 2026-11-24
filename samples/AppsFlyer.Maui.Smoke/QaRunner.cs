@@ -17,6 +17,12 @@ internal static class QaRunner
     const string IdentityUserId = "e2e_user_42";
     const string IdentityCurrency = "EUR";
 
+    static readonly Dictionary<string, object?> IdentityData = new()
+    {
+        ["tenant"] = "qa_eu",
+        ["experiment"] = "rc_pipeline_v1",
+    };
+
     static readonly TimeSpan SessionReadyTimeout = TimeSpan.FromSeconds(15);
     static int _running;
 
@@ -65,6 +71,8 @@ internal static class QaRunner
         catch (Exception ex)
         {
             AfDemoLogger.Log("[AUTO_APIS]", $"error: {ex.GetType().Name}: {ex.Message}");
+            if (E2eStatus.Get("E2E-001") is null)
+                E2eStatus.Set("E2E-001", false);
         }
         finally
         {
@@ -96,13 +104,8 @@ internal static class QaRunner
         await sdk.SetCurrencyCode(IdentityCurrency).ConfigureAwait(false);
         AfDemoLogger.Log("[setCurrencyCode]", $"result: {IdentityCurrency}");
 
-        var additionalData = new Dictionary<string, object?>
-        {
-            ["tenant"] = "qa_eu",
-            ["experiment"] = "rc_pipeline_v1",
-        };
-        await sdk.SetAdditionalData(additionalData).ConfigureAwait(false);
-        AfDemoLogger.Log("[setAdditionalData]", $"result: keys={string.Join(",", additionalData.Keys)}");
+        await sdk.SetAdditionalData(IdentityData).ConfigureAwait(false);
+        AfDemoLogger.Log("[setAdditionalData]", $"result: keys={string.Join(",", IdentityData.Keys)}");
 
         // Conversion/session listeners go after Init (iOS throws if registered earlier).
         await sdk.RegisterConversionListener().ConfigureAwait(false);
@@ -180,9 +183,28 @@ internal static class QaRunner
             E2eStatus.Set("E2E-004", false);
         }
 
-        // E2E-005: readback that the identity values set pre-start still apply to post-start events.
-        AfDemoLogger.Log("[identity]", $"customer_user_id: {IdentityUserId} currency: {IdentityCurrency}");
-        E2eStatus.Set("E2E-005", true);
+        // E2E-005: re-apply identity setters after start, then an event that carries them.
+        try
+        {
+            await sdk.SetCurrencyCode(IdentityCurrency).ConfigureAwait(false);
+            await sdk.SetCustomerUserId(IdentityUserId).ConfigureAwait(false);
+            await sdk.SetAdditionalData(IdentityData).ConfigureAwait(false);
+            AfDemoLogger.Log("[identity]", $"customer_user_id: {IdentityUserId} currency: {IdentityCurrency}");
+
+            await sdk.LogEvent("af_qa_identity_check", new Dictionary<string, object?>
+            {
+                ["customer_user_id"] = IdentityUserId,
+                ["tenant"] = "qa_eu",
+                ["experiment"] = "rc_pipeline_v1",
+            }).ConfigureAwait(false);
+            AfDemoLogger.Log("[logEvent(af_qa_identity_check)]", "result: sent");
+            E2eStatus.Set("E2E-005", true);
+        }
+        catch (Exception ex)
+        {
+            AfDemoLogger.Log("[identity]", $"error: {ex.GetType().Name}: {ex.Message}");
+            E2eStatus.Set("E2E-005", false);
+        }
 
         await ConsentToggleAsync(sdk).ConfigureAwait(false);
 
@@ -197,15 +219,17 @@ internal static class QaRunner
         try
         {
             await sdk.Stop(true).ConfigureAwait(false);
-            AfDemoLogger.Log("[stop]", $"result: {(await sdk.IsStopped().ConfigureAwait(false)).ToString().ToLowerInvariant()}");
+            var stoppedAfterTrue = await sdk.IsStopped().ConfigureAwait(false);
+            AfDemoLogger.Log("[stop]", $"result: {stoppedAfterTrue.ToString().ToLowerInvariant()}");
             await sdk.LogEvent("af_qa_suppressed").ConfigureAwait(false);
             AfDemoLogger.Log("[logEvent(af_qa_suppressed)]", "result: dispatched while stopped");
 
             await sdk.Stop(false).ConfigureAwait(false);
-            AfDemoLogger.Log("[stop]", $"result: {(await sdk.IsStopped().ConfigureAwait(false)).ToString().ToLowerInvariant()}");
+            var stoppedAfterFalse = await sdk.IsStopped().ConfigureAwait(false);
+            AfDemoLogger.Log("[stop]", $"result: {stoppedAfterFalse.ToString().ToLowerInvariant()}");
             await sdk.LogEvent("af_qa_resumed").ConfigureAwait(false);
             AfDemoLogger.Log("[logEvent(af_qa_resumed)]", "result: sent");
-            E2eStatus.Set("E2E-006", true);
+            E2eStatus.Set("E2E-006", stoppedAfterTrue && !stoppedAfterFalse);
         }
         catch (Exception ex)
         {

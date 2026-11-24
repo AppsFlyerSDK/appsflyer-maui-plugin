@@ -27,6 +27,7 @@ internal static class QaRunner
     // Must complete before stop(true) so the cold-launch is_first_launch check sees real install data.
     static readonly TaskCompletionSource ConversionSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
     static int _running;
+    static int _startIssued;
     static bool _startOk;
 
     static AppsFlyerSdk Sdk => AppsFlyerSdk.Default;
@@ -92,11 +93,11 @@ internal static class QaRunner
             e2e001Done = true;
 
             await RunCustomEventAsync();
-            await RunIdentityCheckAsync();
 
             if (await Task.WhenAny(ConversionSeen.Task, Task.Delay(ConversionTimeout)) != ConversionSeen.Task)
                 AfQaLogger.Error("onInstallConversionData", "code=-1 msg=gcd_timeout");
 
+            await RunIdentityCheckAsync();
             await RunStopResumeAsync();
         }
         catch (Exception ex)
@@ -114,6 +115,13 @@ internal static class QaRunner
 
     static async Task StartSdkAsync()
     {
+        // Once per run: the timeout fallback and a late SessionReady must not both call Start.
+        if (Interlocked.Exchange(ref _startIssued, 1) != 0)
+        {
+            await FirstStartDone.Task;
+            return;
+        }
+
         try
         {
             await Sdk.Start().WaitAsync(StartTimeout);
@@ -189,12 +197,13 @@ internal static class QaRunner
     static async Task RunIdentityCheckAsync()
     {
         await RunIdentityApisAsync();
+        // awaitResponse drains earlier queued Android INAPP tasks before E2E-006 toggles stop(true).
         var ok = await LogEventAsync("af_qa_identity_check", new Dictionary<string, object?>
         {
             ["customer_user_id"] = CustomerUserId,
             ["tenant"] = "qa_eu",
             ["experiment"] = "rc_pipeline_v1",
-        });
+        }, awaitResponse: true);
         E2eStatus.Set("E2E-005", ok);
     }
 
@@ -204,11 +213,12 @@ internal static class QaRunner
         try
         {
             var stopOk = await Call("stop", () => Sdk.Stop(true), "result: true");
-            await LogEventAsync("af_qa_suppressed", new Dictionary<string, object?>());
-            await Task.Delay(TimeSpan.FromSeconds(3));
+            // awaitResponse synchronizes on the native SDK task rejecting while stopped (Android queues
+            // the INAPP task even while stopped and checks isStopped() when the task executes).
+            var suppressedOk = await LogSuppressedEventAsync();
             var resumeOk = await Call("stop", () => Sdk.Stop(false), "result: false");
-            var resumedOk = await LogEventAsync("af_qa_resumed", new Dictionary<string, object?>());
-            E2eStatus.Set("E2E-006", stopOk && resumeOk && resumedOk);
+            var resumedOk = await LogEventAsync("af_qa_resumed", new Dictionary<string, object?>(), awaitResponse: true);
+            E2eStatus.Set("E2E-006", stopOk && suppressedOk && resumeOk && resumedOk);
         }
         catch (Exception ex)
         {
@@ -217,10 +227,39 @@ internal static class QaRunner
         }
     }
 
-    static async Task<bool> LogEventAsync(string name, IReadOnlyDictionary<string, object?> values, string? resultTag = null)
+    static async Task<bool> LogSuppressedEventAsync()
+    {
+        var values = new Dictionary<string, object?>();
+        AfQaLogger.Log("logEvent", $"name=af_qa_suppressed params={AfQaLogger.Format(values)}");
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await Sdk.LogEvent("af_qa_suppressed", values, awaitResponse: true, cancellationToken: cts.Token);
+            // If native SDK reports success while stopped, surface it as false without tripping no_log_event_error.
+            AfQaLogger.Result("logEvent(af_qa_suppressed)", false);
+            return false;
+        }
+        catch (AppsFlyerException)
+        {
+            // Expected: native SDK invoked onError(STOP_TRACKING) and dropped the HTTP request.
+            AfQaLogger.Result("logEvent(af_qa_suppressed)", true);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            AfQaLogger.Result("logEvent(af_qa_suppressed)", false);
+            return false;
+        }
+    }
+
+    static async Task<bool> LogEventAsync(
+        string name,
+        IReadOnlyDictionary<string, object?> values,
+        string? resultTag = null,
+        bool awaitResponse = false)
     {
         AfQaLogger.Log("logEvent", $"name={name} params={AfQaLogger.Format(values)}");
-        var ok = await Call("logEvent", () => Sdk.LogEvent(name, values), successMessage: null);
+        var ok = await Call("logEvent", () => Sdk.LogEvent(name, values, awaitResponse), successMessage: null);
         AfQaLogger.Result(resultTag ?? $"logEvent({name})", ok);
         return ok;
     }

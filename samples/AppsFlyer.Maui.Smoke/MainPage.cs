@@ -30,6 +30,7 @@ public class MainPage : ContentPage
     ];
 
     static int _started;
+    bool _subscribed;
 
     readonly Label _phase = new()
     {
@@ -193,20 +194,18 @@ public class MainPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        if (Interlocked.Exchange(ref _started, 1) != 0)
-            return;
-
-        E2eStatus.PhaseChanged += phase =>
-            Dispatcher.Dispatch(() => _phase.Text = phase);
-        E2eStatus.Changed += (id, pass) =>
-            Dispatcher.Dispatch(() => ApplyCard(id, pass));
+        if (!_subscribed)
+        {
+            _subscribed = true;
+            E2eStatus.PhaseChanged += OnPhaseChanged;
+            E2eStatus.Changed += OnStatusChanged;
+            AfDemoLogger.LineLogged += OnLineLogged;
+        }
 
         E2eStatus.Load();
 
-        AfDemoLogger.LineLogged += line =>
-            Dispatcher.Dispatch(() => AppendLog(line));
-
-        _ = Task.Run(QaRunner.RunOnceAsync);
+        if (Interlocked.Exchange(ref _started, 1) == 0)
+            _ = Task.Run(QaRunner.RunOnceAsync);
     }
 
     protected override void OnDisappearing()
@@ -215,7 +214,24 @@ public class MainPage : ContentPage
         // al: only clear after suite finished AND a deep-link phase ran — avoids wiping before iOS phase-2 relaunch
         if (E2eStatus.SuiteDone && (E2eStatus.Get("E2E-002") is not null || E2eStatus.Get("E2E-003") is not null))
             E2eStatus.Clear();
+
+        if (_subscribed)
+        {
+            _subscribed = false;
+            E2eStatus.PhaseChanged -= OnPhaseChanged;
+            E2eStatus.Changed -= OnStatusChanged;
+            AfDemoLogger.LineLogged -= OnLineLogged;
+        }
     }
+
+    void OnPhaseChanged(string phase) =>
+        Dispatcher.Dispatch(() => _phase.Text = phase);
+
+    void OnStatusChanged(string id, bool? pass) =>
+        Dispatcher.Dispatch(() => ApplyCard(id, pass));
+
+    void OnLineLogged(string line) =>
+        Dispatcher.Dispatch(() => AppendLog(line));
 
     void AppendLog(string line)
     {
