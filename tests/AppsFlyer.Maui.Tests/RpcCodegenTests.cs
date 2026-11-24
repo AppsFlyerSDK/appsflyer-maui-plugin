@@ -116,6 +116,7 @@ public sealed class RpcCodegenTests
             """
                 public Task SetWidgetChannel(string channel, CancellationToken cancellationToken = default)
                 {
+                    ArgumentNullException.ThrowIfNull(channel);
                     return _bridge.InvokeAsync("setWidgetChannel", RpcJson.Object(("channel", channel)), cancellationToken);
                 }
             """.ReplaceLineEndings(),

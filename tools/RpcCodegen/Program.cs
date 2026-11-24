@@ -146,11 +146,18 @@ internal static class Program
         var declarations = parameters
             .Select(p => p.Declaration)
             .Append("CancellationToken cancellationToken = default");
+        // Required, non-nullable reference types only: no default, no '?', not one of the value types Declare/ParamOverrides emit.
+        var guards = string.Concat(parameters
+            .Where(p => !p.Declaration.Contains(" = ", StringComparison.Ordinal)
+                && p.Declaration[..p.Declaration.LastIndexOf(' ')] is var type
+                && !type.EndsWith('?')
+                && type is not ("bool" or "int" or "long" or "double"))
+            .Select(p => $"ArgumentNullException.ThrowIfNull({p.Name});\n        "));
 
         return $$"""
                 {{visibility}} {{returnType}} {{CsName(m)}}({{string.Join(", ", declarations)}})
                 {
-                    return {{body}};
+                    {{guards}}return {{body}};
                 }
             """;
     }
