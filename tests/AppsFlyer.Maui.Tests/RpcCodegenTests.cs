@@ -126,6 +126,81 @@ public sealed class RpcCodegenTests
     }
 
     [Theory]
+    [InlineData("""{"type":"string"}""", true, true)]
+    [InlineData("""{"type":"array","items":{"type":"string"}}""", true, true)]
+    [InlineData("""{"type":"object"}""", true, true)]
+    [InlineData("""{"type":"object","additionalProperties":{"type":"string"}}""", true, true)]
+    [InlineData("""{"oneOf":[{"type":"integer"},{"type":"string"}]}""", true, true)]
+    [InlineData("""{"type":"boolean"}""", true, false)]
+    [InlineData("""{"type":"integer"}""", true, false)]
+    [InlineData("""{"type":"number"}""", true, false)]
+    [InlineData("""{"type":["string","null"]}""", true, false)]
+    [InlineData("""{"type":["integer","null"]}""", true, false)]
+    [InlineData("""{"type":"string"}""", false, false)]
+    [InlineData("""{"type":"array","items":{"type":"string"}}""", false, false)]
+    [InlineData("""{"type":"boolean","default":true}""", false, false)]
+    public void NullGuard_OnlyForRequiredNonNullableReferenceParameters(string schema, bool required, bool guarded)
+    {
+        var files = Generate(RpcCodegenHarness.NewMethod(
+            "setWidgetValue",
+            Params($$"""{"value":{{schema}}}""", required ? """["value"]""" : "[]")));
+
+        Assert.Equal(guarded, files[Sdk].Contains("ArgumentNullException.ThrowIfNull(value);", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("handlePushNotification", "pushPayload", true)]
+    [InlineData("setSharingFilterForPartners", "partners", true)]
+    [InlineData("setDeepLinkTimeout", "timeout", false)]
+    [InlineData("stop", "shouldStop", false)]
+    [InlineData("setHost", "hostPrefixName", false)]
+    [InlineData("logAdRevenue", "additionalParameters", false)]
+    public void NullGuard_OverriddenParameters_FollowTheOverrideFlag(string rpc, string param, bool guarded)
+    {
+        using var h = new RpcCodegenHarness();
+        var output = h.Run(Count);
+        var content = FacadeFiles.Select(f => output[f]).Single(c => c.Contains($"InvokeAsync(\"{rpc}\"", StringComparison.Ordinal));
+        var method = MethodBody(content, rpc);
+
+        Assert.Contains($" {param}", method);
+        Assert.Equal(guarded, method.Contains($"ThrowIfNull({param});", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NullGuard_MultipleGuards_AreOneStatementPerLineInParameterOrder()
+    {
+        var files = Generate(RpcCodegenHarness.NewMethod(
+            "setWidgetPair",
+            Params(
+                """{"count":{"type":"integer"},"first":{"type":"string"},"second":{"type":"array","items":{"type":"string"}},"note":{"type":"string"}}""",
+                """["count","first","second"]""")));
+
+        Assert.Contains(
+            """
+                public Task SetWidgetPair(int count, string first, IEnumerable<string> second, string? note = null, CancellationToken cancellationToken = default)
+                {
+                    ArgumentNullException.ThrowIfNull(first);
+                    ArgumentNullException.ThrowIfNull(second);
+                    return _bridge.InvokeAsync("setWidgetPair", RpcJson.Object(("count", count), ("first", first), ("second", second), ("note", note)), cancellationToken);
+                }
+            """.ReplaceLineEndings(),
+            files[Sdk]);
+        Assert.DoesNotContain("ThrowIfNull(count)", files[Sdk], StringComparison.Ordinal);
+        Assert.DoesNotContain("ThrowIfNull(note)", files[Sdk], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"date"}""")]
+    [InlineData("""{"type":"array","items":{"type":"integer"}}""")]
+    public void NullGuard_UnknownRequiredType_FailsAtCodegenInsteadOfGuessing(string schema)
+    {
+        using var h = new RpcCodegenHarness();
+        h.Methods.Add(WithParam(schema));
+
+        Assert.Throws<InvalidOperationException>(() => h.Run());
+    }
+
+    [Theory]
     [InlineData("""{"type":"string"}""", "string value")]
     [InlineData("""{"type":"boolean"}""", "bool value")]
     [InlineData("""{"type":"integer"}""", "int value")]
@@ -470,6 +545,16 @@ public sealed class RpcCodegenTests
 
     private static string Params(string properties, string required) =>
         $$"""{"type":"object","properties":{{properties}},"required":{{required}}}""";
+
+    // Text of the facade method that invokes the given rpc (from its signature line through the closing brace).
+    private static string MethodBody(string content, string rpc)
+    {
+        var call = content.IndexOf($"InvokeAsync(\"{rpc}\"", StringComparison.Ordinal);
+        Assert.True(call >= 0, $"{rpc} not found");
+        var start = content.LastIndexOf("\n    p", call, StringComparison.Ordinal);
+        var internalStart = content.LastIndexOf("\n    internal ", call, StringComparison.Ordinal);
+        return content[Math.Max(start, internalStart)..call];
+    }
 
     private static string[] Lines(string content) => content.Split(Environment.NewLine);
 

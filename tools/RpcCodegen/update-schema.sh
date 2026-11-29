@@ -12,7 +12,11 @@ if [[ -f .env ]]; then
     [[ -n "${!key:-}" ]] && continue
     line="$(grep -E "^(export )?${key}=" .env | tail -n 1 || true)"
     value="${line#*=}"
-    value="${value%\"}"; value="${value#\"}"; value="${value%\'}"; value="${value#\'}"
+    value="${value%$'\r'}"
+    if [[ "$value" == \"* ]]; then value="${value#\"}"; value="${value%%\"*}"
+    elif [[ "$value" == \'* ]]; then value="${value#\'}"; value="${value%%\'*}"
+    else value="${value%%[[:space:]]#*}"; value="${value%"${value##*[![:space:]]}"}"
+    fi
     [[ -n "$value" ]] && export "$key=$value"
   done
 fi
@@ -37,6 +41,10 @@ if ! gh api \
   exit 1
 fi
 
+# Best effort: record which commit the ref resolved to so schema changes are reviewable.
+SHA="$(gh api "repos/appsflyerrnd/appsflyer-plugins-rpc-schema/commits/${REF}" --jq .sha 2>/dev/null || true)"
+
 mkdir -p schema
 mv "$TMP" schema/appsflyer-plugins-rpc-schema.json
+echo "Schema source: appsflyerrnd/appsflyer-plugins-rpc-schema@${REF} (${SHA:-unresolved sha})"
 echo "Wrote schema/appsflyer-plugins-rpc-schema.json (the next build regenerates src/AppsFlyer.Maui/Generated)"

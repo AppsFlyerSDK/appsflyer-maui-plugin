@@ -88,17 +88,18 @@ internal static class Program
         ["enableDebug"] = "SetDebug",
     };
 
-    private static readonly Dictionary<string, string> ParamOverrides = new()
+    // Declaration plus whether the parameter is a required, non-nullable reference type (gets ThrowIfNull).
+    private static readonly Dictionary<string, ParamDecl> ParamOverrides = new()
     {
-        ["handlePushNotification.pushPayload"] = "IReadOnlyDictionary<string, JsonElement> pushPayload",
-        ["logAdRevenue.additionalParameters"] = "IReadOnlyDictionary<string, string>? additionalParameters = null",
-        ["performDeepLinking.shouldTriggerSession"] = "bool? shouldTriggerSession = null",
-        ["sendPushNotificationData.additionalParameters"] = "IReadOnlyDictionary<string, string>? additionalParameters = null",
-        ["sendPushNotificationData.isRetargeting"] = "bool? isRetargeting = null",
-        ["setDeepLinkTimeout.timeout"] = "long timeout",
-        ["setHost.hostPrefixName"] = "string? hostPrefixName = null",
-        ["setSharingFilterForPartners.partners"] = "IEnumerable<string> partners",
-        ["stop.shouldStop"] = "bool shouldStop = true",
+        ["handlePushNotification.pushPayload"] = new("IReadOnlyDictionary<string, JsonElement> pushPayload", RequiresNullGuard: true),
+        ["logAdRevenue.additionalParameters"] = new("IReadOnlyDictionary<string, string>? additionalParameters = null"),
+        ["performDeepLinking.shouldTriggerSession"] = new("bool? shouldTriggerSession = null"),
+        ["sendPushNotificationData.additionalParameters"] = new("IReadOnlyDictionary<string, string>? additionalParameters = null"),
+        ["sendPushNotificationData.isRetargeting"] = new("bool? isRetargeting = null"),
+        ["setDeepLinkTimeout.timeout"] = new("long timeout"),
+        ["setHost.hostPrefixName"] = new("string? hostPrefixName = null"),
+        ["setSharingFilterForPartners.partners"] = new("IEnumerable<string> partners", RequiresNullGuard: true),
+        ["stop.shouldStop"] = new("bool shouldStop = true"),
     };
 
     // Called by UseAppsFlyer / Init, not by app code. FacadeCoverageTests asserts visibility from this set.
@@ -146,12 +147,9 @@ internal static class Program
         var declarations = parameters
             .Select(p => p.Declaration)
             .Append("CancellationToken cancellationToken = default");
-        // Required, non-nullable reference types only: no default, no '?', not one of the value types Declare/ParamOverrides emit.
+        // Guards come from ParamDecl.RequiresNullGuard, set where the type is decided; never parsed back from the declaration.
         var guards = string.Concat(parameters
-            .Where(p => !p.Declaration.Contains(" = ", StringComparison.Ordinal)
-                && p.Declaration[..p.Declaration.LastIndexOf(' ')] is var type
-                && !type.EndsWith('?')
-                && type is not ("bool" or "int" or "long" or "double"))
+            .Where(p => p.RequiresNullGuard)
             .Select(p => $"ArgumentNullException.ThrowIfNull({p.Name});\n        "));
 
         return $$"""
@@ -162,18 +160,20 @@ internal static class Program
             """;
     }
 
-    private static List<(string Name, string Declaration)> PublicParameters(MethodModel m)
+    private static List<ParamModel> PublicParameters(MethodModel m)
     {
         var required = m.PublicApi.GetProperty("parameters").TryGetProperty("required", out var req)
             ? req.EnumerateArray().Select(r => r.GetString()).ToHashSet()
             : [];
         // C# needs optional parameters last; OrderBy is stable, so schema order holds otherwise.
         return PublicProperties(m.PublicApi, m.Name)
-            .Select(p => (
-                p.Name,
-                ParamOverrides.GetValueOrDefault($"{m.Name}.{p.Name}")
-                    ?? Declare(p.Name, p.Value, required.Contains(p.Name), $"{m.Name}: param '{p.Name}'")))
-            .OrderBy(p => p.Item2.Contains(" = ", StringComparison.Ordinal)).ToList();
+            .Select(p =>
+            {
+                var decl = ParamOverrides.GetValueOrDefault($"{m.Name}.{p.Name}")
+                    ?? Declare(p.Name, p.Value, required.Contains(p.Name), $"{m.Name}: param '{p.Name}'");
+                return new ParamModel(p.Name, decl.Declaration, decl.RequiresNullGuard);
+            })
+            .OrderBy(p => p.Declaration.Contains(" = ", StringComparison.Ordinal)).ToList();
     }
 
     private static IEnumerable<JsonProperty> PublicProperties(JsonElement publicApi, string name) =>
@@ -181,26 +181,26 @@ internal static class Program
             ? props.EnumerateObject()
             : [];
 
-    private static string Declare(string name, JsonElement schema, bool required, string where)
+    private static ParamDecl Declare(string name, JsonElement schema, bool required, string where)
     {
         var (jsonType, nullable) = JsonType(schema, where);
-        var type = jsonType switch
+        var (type, isValueType) = jsonType switch
         {
-            "string" => "string",
-            "boolean" => "bool",
-            "integer" => "int",
-            "number" => "double",
-            "array" when JsonType(Required(schema, "items", where), $"{where} items").Type == "string" => "IEnumerable<string>",
-            "object" => IsStringMap(schema) ? "IReadOnlyDictionary<string, string>" : "IReadOnlyDictionary<string, object?>",
+            "string" => ("string", false),
+            "boolean" => ("bool", true),
+            "integer" => ("int", true),
+            "number" => ("double", true),
+            "array" when JsonType(Required(schema, "items", where), $"{where} items").Type == "string" => ("IEnumerable<string>", false),
+            "object" => (IsStringMap(schema) ? "IReadOnlyDictionary<string, string>" : "IReadOnlyDictionary<string, object?>", false),
             _ => throw new InvalidOperationException($"{where}: unsupported publicApi type '{jsonType}'"),
         };
 
         if (required)
-            return $"{type}{(nullable ? "?" : "")} {name}";
+            return new($"{type}{(nullable ? "?" : "")} {name}", RequiresNullGuard: !nullable && !isValueType);
         if (jsonType == "boolean" && schema.TryGetProperty("default", out var d))
-            return $"bool {name} = {(d.GetBoolean() ? "true" : "false")}";
+            return new($"bool {name} = {(d.GetBoolean() ? "true" : "false")}");
 
-        return $"{type}? {name} = null";
+        return new($"{type}? {name} = null");
     }
 
     private static bool IsStringMap(JsonElement schema) =>
@@ -418,6 +418,10 @@ internal static class Program
         $"new Dictionary<string, {valueType}>(StringComparer.Ordinal) {{ {string.Join(", ", map.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"[{Lit(kv.Key)}] = {value(kv.Value)}"))} }}";
 
     private static string Lit(string s) => $"\"{s.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+
+    private sealed record ParamDecl(string Declaration, bool RequiresNullGuard = false);
+
+    private sealed record ParamModel(string Name, string Declaration, bool RequiresNullGuard);
 
     private sealed record MappingSpecModel(
         string From,
