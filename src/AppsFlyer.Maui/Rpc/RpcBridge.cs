@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +16,9 @@ internal sealed class RpcBridge
     private readonly IRpcTransport? _transport;
     private readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
     private int _nextId = -1;
+    private const int MaxLoggedEventNameLength = 64;
+    private const int MaxTrackedUnknownEvents = 32;
+    private readonly ConcurrentDictionary<string, byte> _unknownEventNames = new(StringComparer.Ordinal);
 
     // net10.0 / Windows / Mac Catalyst get no transport; calls fail in SendAsync.
     public RpcBridge()
@@ -167,31 +171,36 @@ internal sealed class RpcBridge
         try
         {
             using var doc = JsonDocument.Parse(eventJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("event", out var ev) &&
-                ev.ValueKind == JsonValueKind.String)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("event", out var ev) ||
+                ev.ValueKind != JsonValueKind.String)
             {
-                doc.RootElement.TryGetProperty("data", out var data);
-                var eventName = ev.GetString();
-                switch (eventName)
-                {
-                    case "onConversionDataSuccess":
-                        ConversionDataSuccess?.Invoke(new ConversionDataEventArgs(RpcJson.ToDictionary(data)));
-                        break;
-                    case "onConversionDataFail":
-                        ConversionDataFail?.Invoke(ParseConversionFail(data));
-                        break;
-                    case "onDeepLinking": // Android
-                    case "onDeepLinkReceived": // iOS (callbackMappings.ios.onDeepLinking)
-                        DeepLinkReceived?.Invoke(new DeepLinkEventArgs(DeepLink.ParseEventData(data)));
-                        break;
-                    case "onSessionReady":
-                        SessionReady?.Invoke(new SessionReadyEventArgs());
-                        break;
-                    default:
-                        Logger.LogWarning("AppsFlyer dropped unknown native event {EventName}", eventName);
-                        break;
-                }
+                // Never log payload values.
+                Logger.LogWarning("AppsFlyer dropped native event without a string 'event' name");
+                return;
+            }
+
+            // Missing / non-object data stays default (Undefined); the parsers below treat that as empty.
+            doc.RootElement.TryGetProperty("data", out var data);
+            var eventName = ev.GetString();
+            switch (eventName)
+            {
+                case "onConversionDataSuccess":
+                    ConversionDataSuccess?.Invoke(new ConversionDataEventArgs(RpcJson.ToDictionary(data)));
+                    break;
+                case "onConversionDataFail":
+                    ConversionDataFail?.Invoke(ParseConversionFail(data));
+                    break;
+                case "onDeepLinking": // Android
+                case "onDeepLinkReceived": // iOS (callbackMappings.ios.onDeepLinking)
+                    DeepLinkReceived?.Invoke(new DeepLinkEventArgs(DeepLink.ParseEventData(data)));
+                    break;
+                case "onSessionReady":
+                    SessionReady?.Invoke(new SessionReadyEventArgs());
+                    break;
+                default:
+                    LogUnknownEvent(eventName);
+                    break;
             }
         }
         catch (JsonException)
@@ -199,6 +208,24 @@ internal sealed class RpcBridge
             // Never log payload values.
             Logger.LogWarning("AppsFlyer dropped malformed native event JSON");
         }
+        catch (Exception ex)
+        {
+            // Native callback thread: nothing may escape. Type only; messages could echo payload values.
+            Logger.LogWarning("AppsFlyer dropped native event after {ExceptionType}", ex.GetType().Name);
+        }
+    }
+
+    // Newer native SDKs may add events this layer does not know; warn once per distinct name, then Debug.
+    private void LogUnknownEvent(string? eventName)
+    {
+        var name = eventName is { Length: > MaxLoggedEventNameLength }
+            ? eventName[..MaxLoggedEventNameLength]
+            : eventName;
+
+        if (name is not null && _unknownEventNames.Count < MaxTrackedUnknownEvents && _unknownEventNames.TryAdd(name, 0))
+            Logger.LogWarning("AppsFlyer dropped unknown native event {EventName} (logged once)", name);
+        else
+            Logger.LogDebug("AppsFlyer dropped unknown native event {EventName}", name);
     }
 
     public static string? ReadString(RpcEnvelope envelope)

@@ -13,6 +13,10 @@ public sealed partial class AppsFlyerSdk
     private readonly object _initGate = new();
     private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task _lifecycleTail;
+    private int _deferredLifecycleCalls;
+    private bool _loggedLifecycleDeferral;
+    private bool _loggedLifecycleDrop;
+    internal const int MaxDeferredLifecycleCalls = 32;
     private Task? _initTask;
     private string? _initDevKey;
     private string? _initAppId;
@@ -81,6 +85,11 @@ public sealed partial class AppsFlyerSdk
     /// Idempotent init. Retries after failure. Sends setPluginInfo then init.
     /// Does not register conversion / deep-link / session-ready listeners — call those explicitly.
     /// </summary>
+    /// <remarks>
+    /// Lifecycle RPCs (launch data, deep links) queued by <c>UseAppsFlyer()</c> run in call order only after the first
+    /// successful Init. If Init is never called they never run; if it fails they keep waiting and a successful retry
+    /// releases them. At most 32 are kept before init; later ones are dropped with a warning.
+    /// </remarks>
     public Task Init(string devKey, string? appId = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(devKey);
@@ -127,16 +136,67 @@ public sealed partial class AppsFlyerSdk
     /// <summary>
     /// Runs lifecycle RPCs in call order, none before the first successful <see cref="Init"/>;
     /// native drops launch / deep-link data that arrives before init.
+    /// Calls made before init succeeds are deferred (up to <see cref="MaxDeferredLifecycleCalls"/>; later ones are
+    /// dropped). A failed <see cref="Init"/> leaves them waiting, and a successful retry releases them.
     /// </summary>
     internal Task RunAfterInit(Func<Task> action)
     {
-        lock (_initGate)
-            return _lifecycleTail = RunAfter(_lifecycleTail, action);
+        Task previous;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logDeferral = false;
+        var logDrop = false;
+        var drop = false;
 
-        static async Task RunAfter(Task previous, Func<Task> action)
+        // Only the tail swap runs under the lock; caller code and logging never do.
+        lock (_initGate)
         {
-            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            await action().ConfigureAwait(false);
+            if (!_initialized.Task.IsCompleted)
+            {
+                if (_deferredLifecycleCalls >= MaxDeferredLifecycleCalls)
+                {
+                    drop = true;
+                    logDrop = !_loggedLifecycleDrop;
+                    _loggedLifecycleDrop = true;
+                }
+                else
+                {
+                    _deferredLifecycleCalls++;
+                    logDeferral = !_loggedLifecycleDeferral;
+                    _loggedLifecycleDeferral = true;
+                }
+            }
+
+            previous = _lifecycleTail;
+            if (!drop)
+                _lifecycleTail = done.Task;
+        }
+
+        if (drop)
+        {
+            if (logDrop)
+                _bridge.Logger.LogWarning(
+                    "AppsFlyer dropped a lifecycle RPC: {Max} are already waiting for Init to succeed",
+                    MaxDeferredLifecycleCalls);
+            return Task.CompletedTask;
+        }
+
+        if (logDeferral)
+            _bridge.Logger.LogWarning("AppsFlyer lifecycle RPCs are deferred until Init succeeds");
+
+        return RunAndSignal(previous, action, done);
+
+        static async Task RunAndSignal(Task previous, Func<Task> action, TaskCompletionSource done)
+        {
+            try
+            {
+                await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await action().ConfigureAwait(false);
+            }
+            finally
+            {
+                // The tail never faults, so one failed action cannot block the next.
+                done.TrySetResult();
+            }
         }
     }
 
