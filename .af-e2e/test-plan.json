@@ -286,10 +286,13 @@
         },
         {
           "id": "custom_event_http_200",
-          "description": "Custom event request returns HTTP 200 (4th 200 after the 3 standard launch events; the phase_1 baseline is 3)",
+          "description": "Named custom event is dispatched by the SDK (Android: native request payload carries eventName af_qa_custom_purchase; iOS: bridge logEvent result true). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
           "type": "count_matches",
-          "pattern": "response code:200 OK|response_status=200",
-          "minimum": 4,
+          "pattern": {
+            "android": "preparing data:.*\"eventName\":\"af_qa_custom_purchase\"",
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_custom_purchase\\)\\] result: true"
+          },
+          "minimum": 1,
           "fail_action": "fail"
         },
         {
@@ -335,23 +338,23 @@
         },
         {
           "id": "user_id_in_payload",
-          "description": "customer_user_id propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so assert QA identity event + HTTP 200)",
+          "description": "customer_user_id propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log and the QA [AF_QA][logEvent] line only echoes the test input, so iOS always WARNs as unverified until a native signal exists; fail_action is warn because it cannot be set per platform)",
           "type": "regex_match",
           "pattern": {
             "android": "(preparing data:|\"customer_user_id\"|\"appUserId\"|\"af_customer_user_id\").*e2e_user_42",
-            "ios": "\\[AF_QA\\]\\[logEvent\\] name=af_qa_identity_check.*customer_user_id: e2e_user_42"
+            "ios": "iOS native payload not logged; customer_user_id propagation unverified"
           },
-          "fail_action": "fail"
+          "fail_action": "warn"
         },
         {
           "id": "additional_data_in_payload",
-          "description": "additional data tenant key propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so assert QA identity event + HTTP 200)",
+          "description": "additional data tenant key propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log and the QA [AF_QA][logEvent] line only echoes the test input, so iOS always WARNs as unverified until a native signal exists; fail_action is warn because it cannot be set per platform)",
           "type": "regex_match",
           "pattern": {
             "android": "(preparing data:.*tenant|\"tenant\" ?: ?\"qa_eu\")",
-            "ios": "\\[AF_QA\\]\\[logEvent\\] name=af_qa_identity_check.*tenant: qa_eu"
+            "ios": "iOS native payload not logged; additional data propagation unverified"
           },
-          "fail_action": "fail"
+          "fail_action": "warn"
         },
         {
           "id": "is_first_launch_true",
@@ -366,10 +369,13 @@
         },
         {
           "id": "identity_event_http_200",
-          "description": "Identity check event receives HTTP 200 (5th 200: 3 standard events + custom event + identity check)",
+          "description": "Named identity check event is dispatched by the SDK (Android: native request payload carries eventName af_qa_identity_check; iOS: bridge logEvent result true with awaitResponse). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
           "type": "count_matches",
-          "pattern": "response code:200 OK|response_status=200",
-          "minimum": 5,
+          "pattern": {
+            "android": "preparing data:.*\"eventName\":\"af_qa_identity_check\"",
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_identity_check\\)\\] result: true"
+          },
+          "minimum": 1,
           "fail_action": "fail"
         }
       ]
@@ -398,21 +404,34 @@
         },
         {
           "id": "suppressed_event_no_http",
-          "description": "While stopped, af_qa_suppressed must never appear in a native outgoing request payload (the QA app's own [AF_QA][logEvent] line is expected and not matched)",
+          "description": "While stopped, af_qa_suppressed must never appear in a native outgoing request (Android native logs only; absent cannot be scoped per platform, so on iOS this passes vacuously and suppressed_event_control reports the gap). The QA app's own [AF_QA][logEvent] line is expected and not matched",
           "type": "absent",
           "regex": true,
           "patterns": [
             "preparing data:.*af_qa_suppressed",
-            "eventName[^a-zA-Z0-9_]+af_qa_suppressed"
+            "sendTrackingWithEvent: af_qa_suppressed"
           ],
           "fail_action": "fail"
         },
         {
+          "id": "suppressed_event_control",
+          "description": "Positive control for suppressed_event_no_http (Android: native log proves the stopped SDK dropped the request; iOS: no native signal, so this always WARNs as unverified; fail_action is warn because it cannot be set per platform)",
+          "type": "regex_match",
+          "pattern": {
+            "android": "AppsFlyer SDK is stopped: the request was not sent to the server",
+            "ios": "iOS native stop-tracking not logged; event suppression unverified"
+          },
+          "fail_action": "warn"
+        },
+        {
           "id": "resumed_event_http_200",
-          "description": "After stop(false), af_qa_resumed produces HTTP 200 (6th 200: 3 standard events + custom + identity + resumed; suppressed sends none)",
+          "description": "After stop(false), named af_qa_resumed event is dispatched by the SDK (Android: native request payload carries eventName af_qa_resumed; iOS: bridge logEvent result true with awaitResponse). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
           "type": "count_matches",
-          "pattern": "response code:200 OK|response_status=200",
-          "minimum": 6,
+          "pattern": {
+            "android": "preparing data:.*\"eventName\":\"af_qa_resumed\"",
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_resumed\\)\\] result: true"
+          },
+          "minimum": 1,
           "fail_action": "fail"
         },
         {

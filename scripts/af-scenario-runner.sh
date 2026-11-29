@@ -3,6 +3,11 @@
 # LOCAL PORTS from Flutter/RN runners (tooling is stale): Android logcat peek, </dev/null on
 # run_phase_command, anchored payload_check, count_matches 0\n0 fix, bash 3.2 empty-array, fail warn,
 # ios_approve_url_scheme (kills iOS 17/18 "Open in <App>?" on simctl openurl).
+# Other local additions (not in the pinned tooling): redact_secrets (fail-closed log/report redaction),
+# scrub_ids (device/customer id scrub in check evidence), per-platform pattern objects
+# ({"android": ..., "ios": ...}) with empty/missing pattern failing closed in validate_check,
+# literal-by-default `absent` with opt-in "regex": true, and the iOS launch-time log window
+# (IOS_LAUNCH_START) plus PID-filtered collection (IOS_LAST_PID, live ios_get_pid refresh).
 #
 # af-scenario-runner.sh — Unified AppsFlyer plugin scenario runner
 #
@@ -175,28 +180,48 @@ PHASE_RESULTS="[]"
 # ─── Secret redaction ────────────────────────────────────────────────────────
 
 # redact_secrets <file>: rewrites the file in place, replacing dev-key values with REDACTED.
-# Covers `AF_DEV_KEY|DEV_KEY|appsflyerKey` key/value pairs (plain, JSON, escaped JSON) and any
-# literal AF_DEV_KEY/DEV_KEY value from the environment or a local .env file.
+# Covers `AF_DEV_KEY|DEV_KEY|appsflyerKey` (plus afDevKey/devKey/dev_key) key/value pairs (plain, JSON,
+# escaped JSON) and any literal AF_DEV_KEY/DEV_KEY value from the environment or a local .env file.
+# Fails CLOSED: if any sed/mv step fails, the file is replaced with a marker and the return is non-zero
+# (set -e aborts the run) so an unredacted log or report is never left on disk.
+_redact_sed() { # <file> <tmp> <sed -E expr>
+  sed -E "$3" "$1" > "$2" && mv "$2" "$1"
+}
+
 redact_secrets() {
   local file="$1" tmp secret esc
   [[ -f "$file" ]] || return 0
   tmp="${file}.redact.$$"
-  sed -E 's/(AF_DEV_KEY|DEV_KEY|appsflyerKey)([\\":= ]+)[^\\",} ]+/\1\2REDACTED/g' "$file" > "$tmp" || { rm -f "$tmp"; return 0; }
-  mv "$tmp" "$file"
-
   local secrets=("${AF_DEV_KEY:-}" "${DEV_KEY:-}")
   if [[ -f .env ]]; then
     while IFS= read -r secret; do
-      secret="${secret#*=}"; secret="${secret%\"}"; secret="${secret#\"}"; secret="${secret%\'}"; secret="${secret#\'}"
+      secret="${secret#*=}"; secret="${secret%$'\r'}"
+      secret="${secret%\"}"; secret="${secret#\"}"; secret="${secret%\'}"; secret="${secret#\'}"
       secrets+=("$secret")
     done < <(grep -E '^(export )?(AF_DEV_KEY|DEV_KEY)=' .env 2>/dev/null || true)
   fi
-  for secret in "${secrets[@]}"; do
-    [[ ${#secret} -ge 8 ]] || continue
-    esc=$(printf '%s' "$secret" | sed 's/[][\/.^$*+?(){}|&]/\\&/g')
-    sed -E "s/${esc}/REDACTED/g" "$file" > "$tmp" && mv "$tmp" "$file"
-  done
+
+  local ok=true
+  _redact_sed "$file" "$tmp" 's/(AF_DEV_KEY|DEV_KEY|appsflyerKey|afDevKey|devKey|dev_key)([\\":= ]+)[^\\",} ]+/\1\2REDACTED/g' || ok=false
+  if $ok; then
+    for secret in "${secrets[@]}"; do
+      [[ ${#secret} -ge 8 ]] || continue
+      esc=$(printf '%s' "$secret" | sed 's/[][\/.^$*+?(){}|&]/\\&/g') || { ok=false; break; }
+      _redact_sed "$file" "$tmp" "s/${esc}/REDACTED/g" || { ok=false; break; }
+    done
+  fi
   rm -f "$tmp"
+  if ! $ok; then
+    printf '[REDACTION FAILED: content withheld]\n' > "$file"
+    log_fail "redact_secrets failed for $file; content withheld"
+    return 1
+  fi
+}
+
+# scrub_ids: stdin -> stdout, masks device/customer identifier values (GAID/OAID/android_id/IDFA/IDFV,
+# customer user id) so PASS/FAIL evidence in the report never carries them.
+scrub_ids() {
+  sed -E 's/(gaid|GAID|oaid|OAID|android_id|androidId|advertiserId|advertising_?[iI]d|idfa|IDFA|idfv|IDFV|customer_user_id|customerUserId|appUserId|imei|IMEI)([\\":= ]+)[^\\",} ]+/\1\2<id>/g'
 }
 
 # ─── Platform helpers ────────────────────────────────────────────────────────
@@ -633,10 +658,27 @@ validate_check() {
 
   log_debug "Validating check: $check_id ($check_type)"
 
+  # Fail closed (single place): an empty/missing pattern would match every line (grep -F/-E '') or
+  # nothing, so it must never PASS. Hard FAIL regardless of fail_action.
+  local empty_why=""
+  case "$check_type" in
+    log_contains|count_matches|regex_match)
+      pattern=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$pattern_jq")
+      [[ -n "$pattern" ]] || empty_why="Empty or missing pattern for platform '${PLATFORM:-}'"
+      ;;
+    absent)
+      echo "$check_json" | jq -e '(.patterns // []) | (length == 0 or any(.[]; . == ""))' >/dev/null &&
+        empty_why="Empty or missing patterns list"
+      ;;
+  esac
+  if [[ -n "$empty_why" ]]; then
+    jq -n --arg evidence "${empty_why} (check: ${check_id})" '{status: "FAIL", evidence: $evidence}'
+    return 0
+  fi
+
   case "$check_type" in
 
     log_contains)
-      pattern=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$pattern_jq")
       local match
       match=$(grep -F "$pattern" "$log_file" 2>/dev/null | head -1 || true)
       if [[ -n "$match" ]]; then
@@ -649,7 +691,7 @@ validate_check() {
              echo "$match" | grep -q "\"${payload_field}\":${payload_expected}" 2>/dev/null || \
              echo "$match" | grep -q "\"${payload_field}\": ${payload_expected}" 2>/dev/null || \
              echo "$match" | grep -q "${payload_field}: ${payload_expected}" 2>/dev/null; then
-            jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | head -c 500)" \
+            jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | scrub_ids | head -c 500)" \
               '{status: "PASS", evidence: $evidence}'
           else
             jq -n --arg status "$fail_status" \
@@ -657,7 +699,7 @@ validate_check() {
               '{status: $status, evidence: $evidence}'
           fi
         else
-          jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | head -c 500)" \
+          jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | scrub_ids | head -c 500)" \
             '{status: "PASS", evidence: $evidence}'
         fi
       else
@@ -667,7 +709,6 @@ validate_check() {
       ;;
 
     count_matches)
-      pattern=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$pattern_jq")
       local minimum
       minimum=$(echo "$check_json" | jq -r '.minimum // 1')
       local count
@@ -697,7 +738,7 @@ validate_check() {
         found=$(grep "$grep_mode" -e "$forbidden_pattern" "$log_file" 2>/dev/null | head -1 || true)
         if [[ -n "$found" ]]; then
           status="FAIL"
-          evidence="Forbidden pattern found: ${forbidden_pattern} -> $(echo "$found" | head -c 200)"
+          evidence="Forbidden pattern found: ${forbidden_pattern} -> $(echo "$found" | scrub_ids | head -c 200)"
           break
         fi
       done < <(echo "$patterns_json" | jq -c '.[]')
@@ -706,11 +747,10 @@ validate_check() {
       ;;
 
     regex_match)
-      pattern=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$pattern_jq")
       local match
       match=$(grep -E "$pattern" "$log_file" 2>/dev/null | head -1 || true)
       if [[ -n "$match" ]]; then
-        jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | head -c 500)" \
+        jq -n --arg evidence "$(echo "$match" | tr -d '\000-\037' | scrub_ids | head -c 500)" \
           '{status: "PASS", evidence: $evidence}'
       else
         jq -n --arg status "$fail_status" --arg evidence "Regex not matched in logs: ${pattern}" \
