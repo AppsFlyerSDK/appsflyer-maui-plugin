@@ -174,9 +174,11 @@ public sealed partial class AppsFlyerSdk
         if (drop)
         {
             if (logDrop)
+            {
                 _bridge.Logger.LogWarning(
                     "AppsFlyer dropped a lifecycle RPC: {Max} are already waiting for Init to succeed",
                     MaxDeferredLifecycleCalls);
+            }
             return Task.CompletedTask;
         }
 
