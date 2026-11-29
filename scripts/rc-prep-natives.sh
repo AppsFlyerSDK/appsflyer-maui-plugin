@@ -7,6 +7,8 @@
 #   ANDROID_BRIDGE  af-android-plugin-bridge version
 #   IOS_LIB         AppsFlyerLib release tag (AppsFlyerFramework)
 #   IOS_RPC         AppsFlyerRPC release tag (appsflyer-apple-rpc)
+#   ALLOW_UNVERIFIED_XCFRAMEWORKS  set to 1 to skip codesign/nm checks when the tools are missing
+#                     (default: fail closed; use only off-macOS for non-release runs)
 #   ANDROID_SDK_BASE  optional override; else resolved from the SDK POM on Maven Central
 set -euo pipefail
 
@@ -18,6 +20,7 @@ ANDROID_CSPROJ="src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Andr
 VERSIONS_MD="native/ios/VERSIONS.md"
 FW="native/ios/frameworks"
 AF_TEAM_ID="6UQAD4B3U2"
+RPC_BRIDGE_SYMBOL="_OBJC_CLASS_\$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge"
 
 ver_ok() {
   [[ "$1" =~ ^[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z.+-]+)?$ ]]
@@ -73,6 +76,30 @@ verify_ios_signature() {
   }
 }
 
+# The iOS binding registers this mangled Swift class name (see native/ios/VERSIONS.md).
+# If an RPC bump renames or drops it, the binding compiles but fails at runtime.
+verify_rpc_bridge_symbol() {
+  local xcfw="$1" bin syms found=0
+  if ! command -v nm >/dev/null; then
+    if [[ "${ALLOW_UNVERIFIED_XCFRAMEWORKS:-}" == "1" ]]; then
+      echo "WARNING: nm not available; ALLOW_UNVERIFIED_XCFRAMEWORKS=1 set, skipping ${RPC_BRIDGE_SYMBOL} check" >&2
+      return 0
+    fi
+    echo "nm not available; cannot verify ${RPC_BRIDGE_SYMBOL} (set ALLOW_UNVERIFIED_XCFRAMEWORKS=1 to skip)" >&2
+    exit 1
+  fi
+  for bin in "$xcfw"/*/AppsFlyerRPC.framework/AppsFlyerRPC; do
+    [[ -f "$bin" ]] || continue
+    found=1
+    syms="$(nm -gU "$bin" 2>/dev/null || true)"
+    grep -qF "$RPC_BRIDGE_SYMBOL" <<< "$syms" || {
+      echo "Symbol ${RPC_BRIDGE_SYMBOL} missing in $bin; update the iOS binding before shipping this RPC version." >&2
+      exit 1
+    }
+  done
+  [[ "$found" == "1" ]] || { echo "No AppsFlyerRPC slice binaries found under $xcfw" >&2; exit 1; }
+}
+
 refresh_ios() {
   local lib_ver="$1" rpc_ver="$2"
   echo "iOS frameworks -> Lib=$lib_ver RPC=$rpc_ver"
@@ -97,9 +124,15 @@ refresh_ios() {
   if command -v codesign >/dev/null; then
     verify_ios_signature "$FW/lib/AppsFlyerLib.xcframework"
     verify_ios_signature "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  elif [[ "${ALLOW_UNVERIFIED_XCFRAMEWORKS:-}" == "1" ]]; then
+    echo "WARNING: codesign not available; ALLOW_UNVERIFIED_XCFRAMEWORKS=1 set, skipping XCFramework signature verification" >&2
   else
-    echo "WARNING: codesign not available; skipping XCFramework signature verification" >&2
+    echo "codesign not available; cannot verify XCFramework signatures." >&2
+    echo "Run on macOS, or set ALLOW_UNVERIFIED_XCFRAMEWORKS=1 to skip verification (not for release builds)." >&2
+    exit 1
   fi
+
+  verify_rpc_bridge_symbol "$FW/rpc-static/AppsFlyerRPC.xcframework"
 
   # Refresh the pin table + download commands in VERSIONS.md (awk: portable vs BSD/GNU sed).
   awk -v lib="$lib_ver" -v rpc="$rpc_ver" '

@@ -41,6 +41,13 @@ if [[ ! -d rpc-static/AppsFlyerRPC.xcframework && -d rpc-static/AppsFlyerRPC-sta
 fi
 ```
 
+## Verification (`scripts/rc-prep-natives.sh`)
+
+- **Team ID:** both XCFrameworks must be signed by AppsFlyer's Apple team `6UQAD4B3U2` (`codesign --verify --strict`, then `TeamIdentifier=` match). The script keeps this value in `AF_TEAM_ID`; change it in one place if AppsFlyer rotates teams.
+- **Fail closed:** if `codesign` is missing (Linux, minimal CI image), the script exits 1. Set `ALLOW_UNVERIFIED_XCFRAMEWORKS=1` to skip signature and `nm` checks. Don't set it for release builds.
+- **Symbol coupling:** the iOS binding registers the Swift class `_TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. After each refresh the script runs `nm -gU` on every slice of `AppsFlyerRPC.xcframework` and requires `_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. If an RPC bump renames the class or module, the script fails; update the binding's `[Register]` / ApiDefinition name and `RPC_BRIDGE_SYMBOL` in the script together.
+- **Optional SHA pins:** the script doesn't pin zip checksums. To add them, record `shasum -a 256` of each downloaded zip next to the version in the table above and compare in `refresh_ios` before unzipping.
+
 ## Asset notes
 
 - `AppsFlyerLib.xcframework.zip` unpacks to a **static** XCFramework (`current ar archive`). Prefer this over `AppsFlyerLib-Dynamic.xcframework.zip`.
