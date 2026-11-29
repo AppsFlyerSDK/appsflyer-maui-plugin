@@ -61,8 +61,42 @@ The iOS binding targets `net10.0-ios26.0`, which needs the Xcode 26 platform pac
 The scenario runner and plan schemas come from the tooling repo, pinned to a commit so a tooling change can't break an RC mid-flight.
 
 - Pin: `AppsFlyerSDK/appsflyer-mobile-plugin-tooling@c99620093d4f9e8eac385936217cab422575b2ff`, recorded in the `PINNED:` header of `scripts/af-scenario-runner.sh`. The tooling repo has no tags or releases.
-- `scripts/af-scenario-runner.sh` is a copy of the tooling script at that commit, plus the local ports listed in its header. Don't edit it in place; refresh it from the tooling repo and record the new commit SHA in the [changelog](../CHANGELOG.md).
+- `scripts/af-scenario-runner.sh` is a copy of the tooling script at that commit, plus local ports. Don't edit it in place; refresh it from the tooling repo and record the new commit SHA in the [changelog](../CHANGELOG.md).
 - Plans: `.af-e2e/test-plan.json` (E2E) and `.af-smoke/rc-test-plan.json` (smoke).
+
+#### Local ports on top of the pin
+
+The upstream script doesn't have these behaviors. A refresh from tooling drops them unless you re-apply them. The `PINNED:` header in `scripts/af-scenario-runner.sh` lists them; keep it in sync with this list.
+
+- Android logcat peek, `</dev/null` on `run_phase_command`, anchored `payload_check`, the `count_matches` `0\n0` fix, bash 3.2 empty-array handling, `fail_action: warn`, and `ios_approve_url_scheme` (dismisses the iOS 17/18 "Open in <App>?" prompt on `simctl openurl`).
+- `redact_secrets`. It replaces dev-key values (`AF_DEV_KEY`, `DEV_KEY`, `appsflyerKey`, and variants, plus literal values of 8+ characters from the environment or `.env`) with `REDACTED` in phase logs. It fails closed: if redaction can't finish, the file is replaced with a `[REDACTION FAILED]` marker and the run aborts.
+- `scrub_ids`. It masks device and customer identifiers (GAID, OAID, `android_id`, IDFA, IDFV, `customer_user_id`) in check evidence before it lands in the report.
+- Per-platform `pattern` objects and the `"regex": true` option on `absent` checks (see below).
+- The iOS launch-time log window (`IOS_LAUNCH_START`) and PID-filtered collection (`IOS_LAST_PID`, live `ios_get_pid` refresh).
+- `validate_check` rewrites. `scripts/test-validate-check.sh` extracts that function from the runner by name, so a rename or restructure breaks the test.
+
+#### Test plan extensions
+
+`.af-e2e/test-plan.json` uses two fields the shared tooling schema doesn't define.
+
+- **Platform-keyed `pattern`.** `"pattern"` can be a string or an object keyed by platform, for example `{ "android": "preparing data:.*af_qa_identity_check", "ios": "[AF_QA][logEvent] name=af_qa_identity_check" }`. Give every check a key for every platform the plan runs on. A missing or misspelled platform key resolves to an empty pattern, which `validate_check` treats as a failure.
+- **`absent.regex`.** `absent` checks match as literal strings by default, because patterns such as `[AF_QA][logEvent] error:` contain brackets. Set `"regex": true` to match as an extended regex (`grep -E`). `suppressed_event_no_http` uses it for its alternation.
+
+Read the iOS `user_id_in_payload` and `additional_data_in_payload` checks as an echo of the QA app's own log line, not proof that the SDK received the value. Android reads the native `preparing data:` payload.
+
+#### iOS framework verification
+
+When you pass `ios_lib_version` and `ios_rpc_version`, `scripts/rc-prep-natives.sh` verifies the refreshed XCFrameworks before it updates [`VERSIONS.md`](../native/ios/VERSIONS.md):
+
+- `codesign --verify --strict` on both XCFrameworks, then `TeamIdentifier=6UQAD4B3U2` (`AF_TEAM_ID` at the top of the script).
+- `nm -gU` on every `AppsFlyerRPC` slice for the `AppsFlyerRPCBridge` class symbol that the iOS binding force-links with `-u`. If an RPC bump renames the class or module, prep fails here instead of at consumer link time.
+
+`codesign` exists only on macOS. `RC-PREP` runs on `ubuntu-latest`, so the iOS refresh inputs fail there with `codesign not available`. The script fails closed on purpose, and the workflow doesn't set the opt-out. To ship new iOS natives in an RC:
+
+- Run `scripts/rc-prep-natives.sh` on a Mac with `IOS_LIB` and `IOS_RPC` set, commit the result to the base branch, then dispatch `rc-release.yml` with the iOS inputs empty.
+- Or, for a non-release run only, set `ALLOW_UNVERIFIED_XCFRAMEWORKS=1`. It skips both the signature and `nm` checks when the tools are missing. Don't use it for a release build.
+
+The Team ID check can't cover an unsigned static zip, and the script doesn't compare zip hashes. If AppsFlyer legitimately changes its Apple team, the script fails with `Unexpected TeamIdentifier`. Confirm the new team ID with the iOS SDK owners, then update `AF_TEAM_ID`. Don't bypass the check.
 
 ## Stage map
 
@@ -74,6 +108,17 @@ The scenario runner and plan schemas come from the tooling repo, pinned to a com
 | `RC-SMOKE` | Installs the published RC into the smoke app and runs `SMOKE-001` to `SMOKE-003` | `.github/workflows/rc-smoke.yml` | `workflow_run` after RC release, or `workflow_dispatch` |
 | `RC-PROMOTE` | Verifies smoke, strips `-rc.N` | `.github/workflows/rc-promote.yml` | `pull_request: labeled` |
 | `RC-RELEASE` | Publishes the production build, cuts the GitHub release | `.github/workflows/release.yml` | `pull_request: closed` (merged) |
+
+### Release gates
+
+These checks fail a run on purpose. Each has one remedy.
+
+| Gate | Where | Message | Cause and remedy |
+| --- | --- | --- | --- |
+| Production dispatch from `main` only | `release.yml`, validate job | `Production publish must be dispatched from main` | A manual `workflow_dispatch` with `dry_run=false` ran from another ref. Re-dispatch with **Use workflow from** set to `main`, or set `dry_run=true` to test from a branch. The merge-triggered run is unaffected. |
+| Post-tag integrity | `rc-smoke.yml`, before the registry poll | `Files changed after RC tag <version> was cut` | Only `CHANGELOG.md` and `README.md` may change between the RC tag and the smoke-verified commit. Any other file means the published RC isn't what's on the branch. Revert the change, or ship the fix as `rc.N+1`. Dry runs exit before this check. |
+| RC tag present | `rc-smoke.yml`, same step | `RC tag <version> not found; cannot verify post-tag changes` | The tag anchors the check above, so a missing tag fails the run. Check that the tag name matches the RC version exactly. If the tag was deleted, ship `rc.N+1`. |
+| Smoke-verified SHA | `rc-promote.yml`, checkout and push | `Branch head <sha> is not the smoke-verified <sha>`, or a rejected push | `RC-PROMOTE` checks out the PR head SHA, not the branch name, and pushes the version-strip commit with `--force-with-lease` against that SHA. A commit that lands after `rc-smoke/nuget.org` passed fails the run. Run `rc-smoke.yml` again for the new tip, then reapply the promote label. |
 
 Job names inside each file can differ from the stage IDs. The table is the mapping; the `rc-release` skill at [`.cursor/skills/rc-release/SKILL.md`](../.cursor/skills/rc-release/SKILL.md) keeps the same map for agents.
 
@@ -90,7 +135,7 @@ Job names inside each file can differ from the stage IDs. The table is the mappi
    | `android_sdk_version` | `7.0.4` | Optional. With `android_bridge_version`, bumps `native/android/shim/build.gradle.kts` and the Android binding csproj. Empty = keep current. |
    | `android_bridge_version` | `7.0.13` | Optional. Required when `android_sdk_version` is set. |
    | `android_sdk_base_version` | (empty) | Optional override. Empty = resolve `af-android-sdk-base` from the SDK POM on Maven Central. |
-   | `ios_lib_version` | `7.0.4` | Optional. With `ios_rpc_version`, downloads and replaces the committed XCFrameworks under `native/ios/frameworks/` and updates [`VERSIONS.md`](../native/ios/VERSIONS.md). Empty = keep current. |
+   | `ios_lib_version` | `7.0.4` | Optional. With `ios_rpc_version`, downloads and replaces the committed XCFrameworks under `native/ios/frameworks/` and updates [`VERSIONS.md`](../native/ios/VERSIONS.md). Empty = keep current. Needs `codesign`, so see [iOS framework verification](#ios-framework-verification) before you set it. |
    | `ios_rpc_version` | `7.0.41` | Optional. Required when `ios_lib_version` is set. |
 
 4. Click **Run workflow**.
@@ -135,6 +180,17 @@ A human merges. Org rules block bot merges. The merge needs all checks green and
 
 `RC-RELEASE` fires on the merge. It pushes the stable packages to NuGet via Trusted Publishing (`NUGET_USER` + OIDC) and creates the GitHub release with notes from `CHANGELOG.md`. Check <https://www.nuget.org/packages/AppsFlyer.Maui> after a few minutes of indexing.
 
+### Production recovery: `allow_existing_nuget`
+
+`release.yml` also has a `workflow_dispatch` entry point for recovery. It takes `version` (must match `Directory.Build.props` on the selected ref), `dry_run`, and `allow_existing_nuget`. A non-dry-run dispatch must run from `main`.
+
+By default the validate job fails if the tag already exists or `AppsFlyer.Maui <version>` is already on nuget.org. Set `allow_existing_nuget=true` only when the packages reached nuget.org but a later step (usually the GitHub release) failed, and you need to finish the release.
+
+- It turns off the "already on nuget.org" duplicate-version check for a production run, and the run logs a warning instead. The tag check is unchanged.
+- Before the push, the publish job downloads each published package (`AppsFlyer.Maui.Bindings.Android`, `AppsFlyer.Maui.Bindings.iOS`, `AppsFlyer.Maui`) and compares SHA-512 hashes of the package files, excluding nuget.org's `.signature.p7s`, against the package built in this run. A mismatch fails the run with `built in this run differs from the package published on nuget.org`. Run it from the same commit that produced the original publish. A package that isn't on nuget.org yet (404) is pushed normally.
+- The push uses `--skip-duplicate`, so nuget.org keeps packages it already has.
+- Any dispatcher with write access can set it, and there's no approval gate. Tell the release owner before you use it.
+
 ## Dry run
 
 A dry run exercises the pipeline without touching NuGet.
@@ -166,6 +222,15 @@ Diagnose before you bump.
 
 - Parent run was `dry_run=true`: rerun step 1 with `dry_run=false`.
 - The RC isn't indexed on NuGet yet: wait a few minutes, then run `rc-smoke.yml` manually (`workflow_dispatch`) with the RC version and release branch.
+
+### Production publish rejected or recovered
+
+- `Production publish must be dispatched from main`: see [Release gates](#release-gates). Dispatch from `main`.
+- `AppsFlyer.Maui <version> is already on nuget.org` or `Tag <version> already exists`: the version is spent. If the packages are live and only the GitHub release is missing, use [`allow_existing_nuget`](#production-recovery-allow_existing_nuget). Otherwise bump the version.
+
+### Promote fails on the SHA check
+
+Another commit reached the release branch after smoke. Don't push a fix straight to the branch and relabel. Rerun `rc-smoke.yml` so the check posts on the new tip, then reapply the label.
 
 ### Rerun smoke only
 

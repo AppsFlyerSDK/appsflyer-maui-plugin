@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Release candidates** (`7.0.4-rc.N`, upcoming): the RC pipeline publishes these to NuGet before a production release. Each RC is smoke-tested from the registry. RC versions are never republished; a fix ships as `rc.N+1`. See the [release user manual](docs/RELEASE_USER_MANUAL.md).
 - **Stable** (`7.0.4` and later): published after an RC passes QA and the promote PR merges.
 
-## Unreleased
+## [Unreleased]
 
 ### Added
 
@@ -22,8 +22,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Release candidates use the `7.0.4-rc.N` format on NuGet, ahead of the first RC publish.
+- Generated facade methods throw `ArgumentNullException` synchronously, before returning a `Task`, when a required reference-type argument is null. Previously native returned an `INVALID_PARAMETERS` error through the task. A `try/catch (AppsFlyerException)` around `await` no longer catches this case, and `Task.WhenAll` or `ContinueWith` callers see the throw at the call site.
+- Lifecycle RPCs (launch data and deep-link collection) wait for the first successful `Init` and then run in call order. Before this change native received them early and dropped the data. If `Init` is never called or never succeeds, these calls stay pending and nothing is logged.
+- Cancelling a call, or a timeout, returns `OperationCanceledException` immediately, but the native call can still run to completion. It means "stopped waiting", not "undone". Don't retry `LogEvent`, `LogAdRevenue`, `GenerateInviteLink`, or `Stop` on cancellation without checking, because the first attempt may still take effect. Later RPCs queue behind a cancelled call until native returns.
+- `AppsFlyer.Maui.Bindings.Android` is referenced with `PrivateAssets="compile"` instead of `PrivateAssets="none"`, which changes which assets flow transitively to consumers of `AppsFlyer.Maui`.
+- Unknown native events and malformed native event JSON are logged as warnings instead of being dropped silently.
 
-## 7.0.4-preview
+### Fixed
+
+- iOS: `AppsFlyer.Maui.Bindings.iOS` passes `-u _OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge` to the linker so the static `AppsFlyerRPCBridge` class isn't stripped. Without it the bridge can go missing at runtime. A new RPC release that renames the class or module breaks this flag.
+- iOS: the package ships `buildTransitive` targets that enable Swift runtime support (`EnableSwiftRuntimeSupport`) in consuming apps.
+
+## [7.0.4-preview]
 
 Preview build. Native SDKs: AppsFlyer Android SDK `7.0.4` (bridge `7.0.13`), AppsFlyer iOS SDK `7.0.4` (RPC `7.0.41`). Pins are tracked in [UPDATING](docs/UPDATING.md#where-the-versions-live) and [`native/ios/VERSIONS.md`](native/ios/VERSIONS.md).
 

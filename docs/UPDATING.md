@@ -64,7 +64,7 @@ At runtime, `RpcBridge.InvokeAsync` (in `src/AppsFlyer.Maui/Rpc/RpcBridge.cs`) l
 
 The binding pulls Kotlin and Play Integrity from Microsoft NuGets instead of Maven AARs: `Xamarin.Kotlin.StdLib 2.4.0.1`, `Xamarin.Google.Android.Play.Integrity 1.6.0.4`, and `Xamarin.AndroidX.Annotation 1.10.0.1`. `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` also pins AndroidX for the android TFM to line up with `Microsoft.Maui.Controls 10.0.110`: `Xamarin.AndroidX.Fragment.Ktx 1.9.0`, `Xamarin.AndroidX.Lifecycle.LiveData 2.11.0.1`, `Xamarin.AndroidX.Lifecycle.Process 2.11.0.1`, and `Xamarin.AndroidX.Collection.Ktx 1.6.0.1`. If a new SDK drags in newer AndroidX packages and restore fails with NU1107, or R8 reports duplicate classes such as `FragmentKt`, bump these pins in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj`.
 
-Min API levels differ by layer: the shim and the binding say 21, `AppsFlyer.Maui` and the sample say 23 because `androidx.tracing` in the SDK graph declares minSdk 23.
+Min API level is 23 in every layer: the shim (`minSdk` in `native/android/shim/build.gradle.kts`), the Android binding, `AppsFlyer.Maui`, and the samples (`SupportedOSPlatformVersion`). `androidx.tracing` in the SDK graph declares minSdk 23, so a lower floor conflicts with the SDK graph. When you change one layer, change all of them.
 
 ## Update the iOS native SDK
 

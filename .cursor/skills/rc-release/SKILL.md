@@ -64,6 +64,15 @@ The `run-ci` job in `rc-release.yml` runs the unit tests and build checks (`net1
 - Runs manually through `workflow_dispatch` on `rc-smoke.yml` with the RC version and release branch. Use it for reruns.
 - Skipped when the parent RC release run was `dry_run=true`. The workflow posts a `skipped` check-run.
 
+## Gates that fail a run on purpose
+
+Causes and remedies are in the manual's [Release gates](../../../docs/RELEASE_USER_MANUAL.md#release-gates) section.
+
+- `release.yml`: a non-dry-run `workflow_dispatch` must run from `main`. `allow_existing_nuget` skips the "already on nuget.org" check but compares the local build to the published packages first.
+- `rc-smoke.yml`: only `CHANGELOG.md` and `README.md` may change after the RC tag, and a missing RC tag fails the run.
+- `rc-promote.yml`: checks out the PR head SHA and fails if a commit landed after smoke.
+- `scripts/rc-prep-natives.sh`: iOS refresh needs `codesign` (macOS) and fails closed on `ubuntu-latest`.
+
 ## Secrets consumed
 
 Names only:
