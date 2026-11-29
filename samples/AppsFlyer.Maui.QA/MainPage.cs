@@ -58,6 +58,10 @@ public class MainPage : ContentPage
     {
         Title = "AppsFlyer QA";
         BackgroundColor = Colors.White;
+        // Loaded/Unloaded follow the page's attachment to the window; Appearing/Disappearing also fire on
+        // app background and modal push, which would drop UI updates during the E2E deep-link phases.
+        Loaded += (_, _) => Subscribe();
+        Unloaded += (_, _) => Unsubscribe();
         _logScroll.Content = _log;
         _logScroll.Padding = new Thickness(12);
 
@@ -190,14 +194,7 @@ public class MainPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        if (!_subscribed)
-        {
-            _subscribed = true;
-            E2eStatus.PhaseChanged += OnPhaseChanged;
-            E2eStatus.Changed += OnStatusChanged;
-            AfQaLogger.LineLogged += OnLineLogged;
-        }
-
+        Subscribe();
         E2eStatus.Load();
 
         if (Interlocked.Exchange(ref _started, 1) == 0)
@@ -210,14 +207,29 @@ public class MainPage : ContentPage
         // al: only clear after suite finished AND a deep-link phase ran — avoids wiping before iOS phase-2 relaunch
         if (E2eStatus.SuiteDone && (E2eStatus.Get("E2E-002") is not null || E2eStatus.Get("E2E-003") is not null))
             E2eStatus.Clear();
+    }
 
+    void Subscribe()
+    {
         if (_subscribed)
-        {
-            _subscribed = false;
-            E2eStatus.PhaseChanged -= OnPhaseChanged;
-            E2eStatus.Changed -= OnStatusChanged;
-            AfQaLogger.LineLogged -= OnLineLogged;
-        }
+            return;
+
+        _subscribed = true;
+        E2eStatus.PhaseChanged += OnPhaseChanged;
+        E2eStatus.Changed += OnStatusChanged;
+        AfQaLogger.LineLogged += OnLineLogged;
+        E2eStatus.Load();
+    }
+
+    void Unsubscribe()
+    {
+        if (!_subscribed)
+            return;
+
+        _subscribed = false;
+        E2eStatus.PhaseChanged -= OnPhaseChanged;
+        E2eStatus.Changed -= OnStatusChanged;
+        AfQaLogger.LineLogged -= OnLineLogged;
     }
 
     void OnPhaseChanged(string phase) =>

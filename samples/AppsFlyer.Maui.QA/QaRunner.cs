@@ -239,11 +239,18 @@ internal static class QaRunner
             AfQaLogger.Result("logEvent(af_qa_suppressed)", false);
             return false;
         }
-        catch (AppsFlyerException)
+        catch (AppsFlyerException ex) when (IsStopTrackingError(ex))
         {
             // Expected: native SDK invoked onError(STOP_TRACKING) and dropped the HTTP request.
+            AfQaLogger.Log("logEvent(af_qa_suppressed)", $"suppressed: {Describe(ex)}");
             AfQaLogger.Result("logEvent(af_qa_suppressed)", true);
             return true;
+        }
+        catch (AppsFlyerException ex)
+        {
+            // Any other SDK/protocol error (not initialized, bad params, bridge fault) is not proof of suppression.
+            AfQaLogger.Error("logEvent(af_qa_suppressed)", Describe(ex));
+            return false;
         }
         catch (OperationCanceledException)
         {
@@ -251,6 +258,12 @@ internal static class QaRunner
             return false;
         }
     }
+
+    // The repo defines no stop-tracking error code; the native onError(STOP_TRACKING) text reaches us as
+    // an Sdk-kind exception message. Protocol errors and Sdk errors without "stop" in the message don't count.
+    static bool IsStopTrackingError(AppsFlyerException ex) =>
+        ex.Kind == AppsFlyerExceptionKind.Sdk
+        && ex.Message.Contains("stop", StringComparison.OrdinalIgnoreCase);
 
     static async Task<bool> LogEventAsync(
         string name,

@@ -196,7 +196,7 @@ internal static class QaRunner
                 ["customer_user_id"] = IdentityUserId,
                 ["tenant"] = "qa_eu",
                 ["experiment"] = "rc_pipeline_v1",
-            }).ConfigureAwait(false);
+            }, awaitResponse: true).ConfigureAwait(false);
             AfDemoLogger.Log("[logEvent(af_qa_identity_check)]", "result: sent");
             E2eStatus.Set("E2E-005", true);
         }
@@ -221,15 +221,16 @@ internal static class QaRunner
             await sdk.Stop(true).ConfigureAwait(false);
             var stoppedAfterTrue = await sdk.IsStopped().ConfigureAwait(false);
             AfDemoLogger.Log("[stop]", $"result: {stoppedAfterTrue.ToString().ToLowerInvariant()}");
-            await sdk.LogEvent("af_qa_suppressed").ConfigureAwait(false);
-            AfDemoLogger.Log("[logEvent(af_qa_suppressed)]", "result: dispatched while stopped");
+            // awaitResponse synchronizes on the native SDK task rejecting while stopped (Android queues
+            // the INAPP task even while stopped and checks isStopped() when the task executes).
+            var suppressedOk = await LogSuppressedEventAsync(sdk).ConfigureAwait(false);
 
             await sdk.Stop(false).ConfigureAwait(false);
             var stoppedAfterFalse = await sdk.IsStopped().ConfigureAwait(false);
             AfDemoLogger.Log("[stop]", $"result: {stoppedAfterFalse.ToString().ToLowerInvariant()}");
-            await sdk.LogEvent("af_qa_resumed").ConfigureAwait(false);
+            await sdk.LogEvent("af_qa_resumed", new Dictionary<string, object?>(), awaitResponse: true).ConfigureAwait(false);
             AfDemoLogger.Log("[logEvent(af_qa_resumed)]", "result: sent");
-            E2eStatus.Set("E2E-006", stoppedAfterTrue && !stoppedAfterFalse);
+            E2eStatus.Set("E2E-006", stoppedAfterTrue && suppressedOk && !stoppedAfterFalse);
         }
         catch (Exception ex)
         {
@@ -237,6 +238,38 @@ internal static class QaRunner
             E2eStatus.Set("E2E-006", false);
         }
     }
+
+    static async Task<bool> LogSuppressedEventAsync(AppsFlyerSdk sdk)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await sdk.LogEvent("af_qa_suppressed", new Dictionary<string, object?>(), awaitResponse: true, cancellationToken: cts.Token)
+                .ConfigureAwait(false);
+            AfDemoLogger.Log("[logEvent(af_qa_suppressed)]", "result: false (sent while stopped)");
+            return false;
+        }
+        catch (AppsFlyerException ex) when (IsStopTrackingError(ex))
+        {
+            AfDemoLogger.Log("[logEvent(af_qa_suppressed)]", $"result: true (suppressed) code={ex.Code} msg={ex.Message}");
+            return true;
+        }
+        catch (AppsFlyerException ex)
+        {
+            AfDemoLogger.Log("[logEvent(af_qa_suppressed)]", $"error: kind={ex.Kind} code={ex.Code} msg={ex.Message}");
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            AfDemoLogger.Log("[logEvent(af_qa_suppressed)]", "error: timed out waiting for native response");
+            return false;
+        }
+    }
+
+    // The repo defines no stop-tracking error code; only an Sdk-kind error mentioning "stop" counts as suppression.
+    static bool IsStopTrackingError(AppsFlyerException ex) =>
+        ex.Kind == AppsFlyerExceptionKind.Sdk
+        && ex.Message.Contains("stop", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// iOS only. <c>simctl launch … -deepLinkURL &lt;url&gt;</c> avoids the simulator's "Open in app?" prompt;
