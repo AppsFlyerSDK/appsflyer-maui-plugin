@@ -77,7 +77,7 @@ jobs:
       - name: Checkout release branch
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
       - name: Verify checkout matches smoke-verified SHA
@@ -135,13 +135,15 @@ jobs:
         env:
           VERSION: ${{ steps.compute-version.outputs.version }}
           CURRENT: ${{ steps.compute-version.outputs.current_version }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
           git add Directory.Build.props README.md CHANGELOG.md
           git commit -m "chore: prepare production release $VERSION (from $CURRENT)"
-          git push
+          git push --force-with-lease="refs/heads/$BRANCH:$EXPECTED_SHA" origin "HEAD:refs/heads/$BRANCH"
           echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # Version-strip commit moves PR head past the smoke SHA; re-post success on the new HEAD.
@@ -198,7 +200,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}

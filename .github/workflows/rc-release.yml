@@ -371,8 +371,12 @@ jobs:
           : "${ENV_FILE:?ENV_FILE secret is not set}"
           while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]]; then continue; fi
-            val="${line#*=}"
-            if [[ -n "$val" ]]; then echo "::add-mask::${val}"; fi
+            [[ "$line" == *=* ]] || continue
+            line="${line#export }"
+            val="${line#*=}"; val="${val%$'\r'}"
+            val="${val%"${val##*[![:space:]]}"}"
+            val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
+            if [[ ${#val} -ge 4 ]]; then echo "::add-mask::${val}"; fi
           done <<< "$ENV_FILE"
           printf '%s\n' "$ENV_FILE" > .env && chmod 600 .env
 
@@ -388,7 +392,7 @@ jobs:
       # Use the runner's preinstalled SDK (/usr/local/lib/android/sdk). Do not use
       # android-actions/setup-android: it still installs the removed `tools` package.
       - name: Run E2E on Android emulator
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -400,7 +404,7 @@ jobs:
           # nslookup (UDP), not ping: slirp can't forward ICMP on hosted runners.
           script: |
             adb shell 'getprop net.dns1; getprop net.dns2' || true
-            adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' >/dev/null 2>&1 || { sleep 10; adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' >/dev/null 2>&1; } || { echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
+            dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1) || { sleep 10; dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1); } || { echo "$dns_out"; echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
             bash scripts/af-scenario-runner.sh --platform android --plan .af-e2e/test-plan.json
 
       - name: Upload E2E reports
@@ -445,8 +449,12 @@ jobs:
           : "${ENV_FILE:?ENV_FILE secret is not set}"
           while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]]; then continue; fi
-            val="${line#*=}"
-            if [[ -n "$val" ]]; then echo "::add-mask::${val}"; fi
+            [[ "$line" == *=* ]] || continue
+            line="${line#export }"
+            val="${line#*=}"; val="${val%$'\r'}"
+            val="${val%"${val##*[![:space:]]}"}"
+            val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
+            if [[ ${#val} -ge 4 ]]; then echo "::add-mask::${val}"; fi
           done <<< "$ENV_FILE"
           printf '%s\n' "$ENV_FILE" > .env && chmod 600 .env
 
@@ -661,7 +669,7 @@ jobs:
           EOF
 
       - name: Create GitHub prerelease
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ needs.validate-release.outputs.version }}
           target_commitish: ${{ needs.prepare-branch.outputs.head_sha }}
@@ -838,7 +846,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Send Slack notification
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}

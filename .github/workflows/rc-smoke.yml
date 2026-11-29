@@ -137,13 +137,14 @@ jobs:
           fi
 
           # Only CHANGELOG.md and README.md may change after the RC tag was cut.
-          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
-            CHANGED="$(git diff --name-only "refs/tags/$VERSION" HEAD | grep -vxE 'CHANGELOG\.md|README\.md' || true)"
-            if [[ -n "$CHANGED" ]]; then
-              echo "::error::Files changed after RC tag $VERSION was cut (only CHANGELOG.md and README.md may change):"
-              echo "$CHANGED"
-              exit 1
-            fi
+          # A missing tag removes the anchor for this check, so fail instead of skipping it.
+          git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null \
+            || { echo "::error::RC tag $VERSION not found; cannot verify post-tag changes"; exit 1; }
+          CHANGED="$(git diff --name-only "refs/tags/$VERSION" HEAD | grep -vxE 'CHANGELOG\.md|README\.md' || true)"
+          if [[ -n "$CHANGED" ]]; then
+            echo "::error::Files changed after RC tag $VERSION was cut (only CHANGELOG.md and README.md may change):"
+            echo "$CHANGED"
+            exit 1
           fi
 
           # nuget.org validation + flat-container indexing usually takes 5-20 min.
@@ -221,8 +222,12 @@ jobs:
           : "${ENV_FILE:?ENV_FILE secret is not set}"
           while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]]; then continue; fi
-            val="${line#*=}"
-            if [[ -n "$val" ]]; then echo "::add-mask::${val}"; fi
+            [[ "$line" == *=* ]] || continue
+            line="${line#export }"
+            val="${line#*=}"; val="${val%$'\r'}"
+            val="${val%"${val##*[![:space:]]}"}"
+            val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
+            if [[ ${#val} -ge 4 ]]; then echo "::add-mask::${val}"; fi
           done <<< "$ENV_FILE"
           printf '%s\n' "$ENV_FILE" > .env && chmod 600 .env
 
@@ -246,7 +251,7 @@ jobs:
 
       # Runner preinstalled SDK only — setup-android still tries to install removed `tools`.
       - name: Run smoke on emulator (one retry)
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -255,7 +260,7 @@ jobs:
           disable-animations: true
           # Each line runs as its own `sh -c`; keep shell constructs on one line.
           script: |
-            adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' >/dev/null 2>&1 || { sleep 10; adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' >/dev/null 2>&1; } || { echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
+            dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1) || { sleep 10; dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1); } || { echo "$dns_out"; echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
             bash scripts/af-scenario-runner.sh --platform android --plan "$SMOKE_PLAN" || { echo "::warning::Smoke attempt 1 failed; retrying once"; bash scripts/af-scenario-runner.sh --platform android --plan "$SMOKE_PLAN"; }
 
       - name: Upload smoke reports
@@ -304,8 +309,12 @@ jobs:
           : "${ENV_FILE:?ENV_FILE secret is not set}"
           while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]]; then continue; fi
-            val="${line#*=}"
-            if [[ -n "$val" ]]; then echo "::add-mask::${val}"; fi
+            [[ "$line" == *=* ]] || continue
+            line="${line#export }"
+            val="${line#*=}"; val="${val%$'\r'}"
+            val="${val%"${val##*[![:space:]]}"}"
+            val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
+            if [[ ${#val} -ge 4 ]]; then echo "::add-mask::${val}"; fi
           done <<< "$ENV_FILE"
           printf '%s\n' "$ENV_FILE" > .env && chmod 600 .env
 
@@ -381,7 +390,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}

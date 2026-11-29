@@ -193,9 +193,36 @@ jobs:
         if: env.DRY_RUN != 'true'
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          ALLOW_EXISTING_NUGET: ${{ inputs.allow_existing_nuget && 'true' || 'false' }}
         run: |
           set -euo pipefail
           if [[ -z "$NUGET_API_KEY" ]]; then echo "::error::NuGet OIDC login did not return an API key"; exit 1; fi
+
+          # Recovery mode: published packages must match this build. nuget.org adds .signature.p7s,
+          # so compare per-file hashes of the package contents without it, not the raw .nupkg bytes.
+          if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
+            tree_hashes() { (cd "$1" && find . -type f ! -name '.signature.p7s' -print0 | sort -z | xargs -0 shasum -a 512); }
+            VER_LC="$(tr '[:upper:]' '[:lower:]' <<<"$VERSION")"
+            for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
+              id_lc="$(tr '[:upper:]' '[:lower:]' <<<"$id")"
+              remote_pkg="$RUNNER_TEMP/remote-$id.nupkg"
+              code="$(curl -sS -o "$remote_pkg" -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id_lc/$VER_LC/$id_lc.$VER_LC.nupkg")"
+              case "$code" in
+                200) ;;
+                404) echo "$id $VERSION not on nuget.org yet; will push."; continue ;;
+                *) echo "::error::nuget.org returned HTTP $code for $id $VERSION"; exit 1 ;;
+              esac
+              rm -rf "$RUNNER_TEMP/local-x" "$RUNNER_TEMP/remote-x"
+              unzip -q "artifacts/nuget/$id.$VERSION.nupkg" -d "$RUNNER_TEMP/local-x"
+              unzip -q "$remote_pkg" -d "$RUNNER_TEMP/remote-x"
+              if ! diff <(tree_hashes "$RUNNER_TEMP/local-x") <(tree_hashes "$RUNNER_TEMP/remote-x"); then
+                echo "::error::$id $VERSION built in this run differs from the package published on nuget.org"
+                exit 1
+              fi
+              echo "$id $VERSION matches the published package."
+            done
+          fi
+
           for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
             dotnet nuget push "artifacts/nuget/$id.$VERSION.nupkg" \
               --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
@@ -247,7 +274,7 @@ jobs:
           cat release_notes.md
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ needs.validate-release.outputs.version }}
           target_commitish: ${{ needs.validate-release.outputs.ref }}
@@ -381,7 +408,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Send Slack notification
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}
