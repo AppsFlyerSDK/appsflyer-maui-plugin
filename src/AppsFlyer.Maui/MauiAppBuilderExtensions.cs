@@ -13,9 +13,8 @@ public static class MauiAppBuilderExtensions
     /// </summary>
     /// <remarks>
     /// Lifecycle data (Android launcher intent, iOS launch options, URLs and user activities) is deferred until
-    /// <see cref="AppsFlyerSdk.Init"/> succeeds, then runs in call order. Without a successful Init it never runs,
-    /// and only the first 32 deferred calls are kept (later ones are dropped with a warning). A failed Init keeps them
-    /// waiting; a successful retry releases them.
+    /// <see cref="AppsFlyerSdk.Init"/> succeeds, then runs in call order. Without a successful Init it never runs.
+    /// A failed Init keeps them waiting; a successful retry releases them.
     /// C# SDK events stay on the native callback thread (not the UI thread).
     /// </remarks>
     public static MauiAppBuilder UseAppsFlyer(this MauiAppBuilder builder)

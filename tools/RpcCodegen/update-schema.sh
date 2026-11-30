@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
-# Pull pinned RPC schema from appsflyerrnd/appsflyer-plugins-rpc-schema. The AppsFlyer.Maui build runs RpcCodegen.
+# Pull pinned RPC schema from appsflyerrnd/appsflyer-plugins-rpc-schema.
+# After this script, run: make update-schema (or: dotnet run --project tools/RpcCodegen).
 # Repo is private: authenticate via `gh auth login`, or set GH_TOKEN / GITHUB_TOKEN in .env or your shell.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-# Same as Makefile SMOKE_LOAD_ENV: env already set wins over .env.
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+
+# Pre-set shell env wins over .env; strip CR via $TMP so CRLF .env files work on Bash 3.2+.
 if [[ -f .env ]]; then
-  for key in GH_TOKEN GITHUB_TOKEN SCHEMA_REF; do
-    [[ -n "${!key:-}" ]] && continue
-    line="$(grep -E "^(export )?${key}=" .env | tail -n 1 || true)"
-    value="${line#*=}"
-    value="${value%$'\r'}"
-    if [[ "$value" == \"* ]]; then value="${value#\"}"; value="${value%%\"*}"
-    elif [[ "$value" == \'* ]]; then value="${value#\'}"; value="${value%%\'*}"
-    else value="${value%%[[:space:]]#*}"; value="${value%"${value##*[![:space:]]}"}"
-    fi
-    [[ -n "$value" ]] && export "$key=$value"
-  done
+  _gh_token="${GH_TOKEN:-}"
+  _github_token="${GITHUB_TOKEN:-}"
+  _schema_ref="${SCHEMA_REF:-}"
+  tr -d '\r' < .env > "$TMP"
+  set -a
+  # shellcheck disable=SC1090
+  . "$TMP"
+  set +a
+  : > "$TMP"
+  GH_TOKEN="${_gh_token:-${GH_TOKEN:-}}"
+  GITHUB_TOKEN="${_github_token:-${GITHUB_TOKEN:-}}"
+  SCHEMA_REF="${_schema_ref:-${SCHEMA_REF:-}}"
+  [[ -n "$GH_TOKEN" ]] && export GH_TOKEN || unset GH_TOKEN
+  [[ -n "$GITHUB_TOKEN" ]] && export GITHUB_TOKEN || unset GITHUB_TOKEN
 fi
 
 REF="${SCHEMA_REF:-main}"
@@ -27,11 +34,6 @@ if [[ ! "$REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
   exit 1
 fi
 
-TMP="$(mktemp)"
-trap 'rm -f "$TMP"' EXIT
-
-token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-[[ -n "$token" ]] && export GH_TOKEN="$token"
 if ! gh api \
     -H "Accept: application/vnd.github.raw" \
     "repos/appsflyerrnd/appsflyer-plugins-rpc-schema/contents/appsflyer-plugins-rpc-schema.json?ref=${REF}" > "$TMP" \

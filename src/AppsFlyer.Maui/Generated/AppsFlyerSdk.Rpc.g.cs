@@ -163,6 +163,11 @@ public sealed partial class AppsFlyerSdk
         return _bridge.InvokeAsync("setDeepLinkTimeout", RpcJson.Object(("timeout", timeout)), cancellationToken);
     }
 
+    public Task SetDisableAdvertisingIdentifiers(bool disable, CancellationToken cancellationToken = default)
+    {
+        return _bridge.InvokeAsync("setDisableAdvertisingIdentifiers", RpcJson.Object(("disable", disable)), cancellationToken);
+    }
+
     public Task SetHost(string hostName, string? hostPrefixName = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(hostName);

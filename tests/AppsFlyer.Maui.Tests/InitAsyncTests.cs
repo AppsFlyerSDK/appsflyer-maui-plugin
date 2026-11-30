@@ -213,8 +213,6 @@ public sealed class InitAsyncTests : IDisposable
             },
         };
         var sdk = new AppsFlyerSdk(new RpcBridge(transport));
-        var logger = new CapturingLogger();
-        sdk.Bridge.Logger = logger;
 
         var pending = sdk.RunAfterInit(() => sdk.Bridge.InvokeAsync("collectDataFromLauncherActivity"));
 
@@ -224,7 +222,6 @@ public sealed class InitAsyncTests : IDisposable
         await Task.Delay(50);
         Assert.False(pending.IsCompleted);
         Assert.DoesNotContain(transport.Requests, r => Field(r, "method") == "collectDataFromLauncherActivity");
-        Assert.Single(logger.Entries, e => e.Message.Contains("deferred until Init succeeds", StringComparison.Ordinal));
 
         await sdk.Init("test-dev-key");
         await pending.WaitAsync(TimeSpan.FromSeconds(5));
@@ -279,32 +276,6 @@ public sealed class InitAsyncTests : IDisposable
 
         release.SetResult();
         await blocked.WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    [Fact]
-    public async Task Lifecycle_rpcs_before_Init_are_capped_and_the_overflow_is_dropped_with_one_warning()
-    {
-        var transport = new FakeRpcTransport();
-        var sdk = new AppsFlyerSdk(new RpcBridge(transport));
-        var logger = new CapturingLogger();
-        sdk.Bridge.Logger = logger;
-
-        var kept = Enumerable.Range(0, AppsFlyerSdk.MaxDeferredLifecycleCalls)
-            .Select(_ => sdk.RunAfterInit(() => sdk.Bridge.InvokeAsync("logSession")))
-            .ToArray();
-        var dropped1 = sdk.RunAfterInit(() => sdk.Bridge.InvokeAsync("logSession"));
-        var dropped2 = sdk.RunAfterInit(() => sdk.Bridge.InvokeAsync("logSession"));
-
-        Assert.True(dropped1.IsCompletedSuccessfully);
-        Assert.True(dropped2.IsCompletedSuccessfully);
-        Assert.Single(logger.Entries, e => e.Message.Contains("dropped a lifecycle RPC", StringComparison.Ordinal));
-
-        await sdk.Init("test-dev-key").WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.WhenAll(kept).WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Equal(
-            2 + AppsFlyerSdk.MaxDeferredLifecycleCalls,
-            transport.Requests.Count);
     }
 
     private static string? Field(string requestJson, string name) =>

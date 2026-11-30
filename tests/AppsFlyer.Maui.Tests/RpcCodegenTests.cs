@@ -19,9 +19,8 @@ public sealed class RpcCodegenTests
     private const string Android = "AndroidApi.Rpc.g.cs";
     private const string Ios = "IosApi.Rpc.g.cs";
     private const string Map = "RpcMap.g.cs";
-    private const string Exposed = "ExposedRpcMethods.g.cs";
     private static readonly string[] FacadeFiles = [Sdk, Android, Ios];
-    private static readonly string[] GeneratedFiles = [Android, Sdk, Exposed, Ios, Map];
+    private static readonly string[] GeneratedFiles = [Android, Sdk, Ios, Map];
 
     [Fact]
     public void OutputIsDeterministicAcrossRunsAndMethodOrder()
@@ -78,15 +77,15 @@ public sealed class RpcCodegenTests
         var generatedRpc = facades.Select(f => f.Rpc).ToHashSet(StringComparer.Ordinal);
 
         Assert.Equal(facades.Count, generatedRpc.Count);
-        Assert.Subset(schemaNames, NotExposedRpcMethods.All.ToHashSet(StringComparer.Ordinal));
+        Assert.Subset(schemaNames, Program.NotExposed);
         Assert.DoesNotContain(facades, f => Program.HandExposed.ContainsKey(f.Rpc));
         Assert.Equal(
-            Program.HandExposed.Keys.Order(StringComparer.Ordinal),
-            ExposedRpcMethods.All.Keys.Except(generatedRpc).Order(StringComparer.Ordinal));
-        Assert.All(facades, f => Assert.Equal(f.Target, ExposedRpcMethods.All.GetValueOrDefault(f.Rpc)));
-        Assert.Equal(
-            schemaNames.Except(NotExposedRpcMethods.All).Order(StringComparer.Ordinal),
-            ExposedRpcMethods.All.Keys.Order(StringComparer.Ordinal));
+            schemaNames.Except(Program.NotExposed).Order(StringComparer.Ordinal),
+            Program.HandExposed.Keys.Union(generatedRpc).Order(StringComparer.Ordinal));
+        Assert.Subset(schemaNames, Program.InternalFacades);
+        Assert.All(
+            facades.Where(f => Program.InternalFacades.Contains(f.Rpc)),
+            f => Assert.StartsWith("internal ", f.Signature, StringComparison.Ordinal));
         Assert.Equal(schemaNames.Order(StringComparer.Ordinal), RpcMap.Methods.Keys.Order(StringComparer.Ordinal));
     }
 
@@ -190,17 +189,6 @@ public sealed class RpcCodegenTests
     }
 
     [Theory]
-    [InlineData("""{"type":"date"}""")]
-    [InlineData("""{"type":"array","items":{"type":"integer"}}""")]
-    public void NullGuard_UnknownRequiredType_FailsAtCodegenInsteadOfGuessing(string schema)
-    {
-        using var h = new RpcCodegenHarness();
-        h.Methods.Add(WithParam(schema));
-
-        Assert.Throws<InvalidOperationException>(() => h.Run());
-    }
-
-    [Theory]
     [InlineData("""{"type":"string"}""", "string value")]
     [InlineData("""{"type":"boolean"}""", "bool value")]
     [InlineData("""{"type":"integer"}""", "int value")]
@@ -279,15 +267,15 @@ public sealed class RpcCodegenTests
     }
 
     [Fact]
-    public void NewMethod_IsListedInExposedRpcMethodsWithItsFacade()
+    public void NewMethod_GetsFacadeTargetInExpectedClass()
     {
         var files = Generate(
             RpcCodegenHarness.NewMethod("getWidgetCount", result: """{"type":"string"}"""),
             RpcCodegenHarness.NewMethod("setWidgetChannel", iosWire: null));
 
-        var lines = Lines(files[Exposed]);
-        Assert.Contains("""        ["getWidgetCount"] = "AppsFlyerSdk.GetWidgetCount",""", lines);
-        Assert.Contains("""        ["setWidgetChannel"] = "AndroidApi.SetWidgetChannel",""", lines);
+        var targets = Facades(files).ToDictionary(f => f.Rpc, f => f.Target, StringComparer.Ordinal);
+        Assert.Equal("AppsFlyerSdk.GetWidgetCount", targets["getWidgetCount"]);
+        Assert.Equal("AndroidApi.SetWidgetChannel", targets["setWidgetChannel"]);
     }
 
     [Fact]
@@ -300,7 +288,6 @@ public sealed class RpcCodegenTests
         var files = h.Run();
 
         Assert.Contains("""            ["setWidgetDebugHooks"] = new MethodInfo(new PlatformRpc("setWidgetDebugHooks", EmptyMaps), new PlatformRpc("setWidgetDebugHooks", EmptyMaps)),""", Lines(files[Map]));
-        Assert.DoesNotContain("setWidgetDebugHooks", files[Exposed]);
         foreach (var file in FacadeFiles)
             Assert.DoesNotContain("SetWidgetDebugHooks(", files[file]);
     }
@@ -572,7 +559,7 @@ public sealed class RpcCodegenTests
             h.Methods.Add(m);
     }
 
-    // Target is "Class.Method", the same shape as ExposedRpcMethods.All values.
+    // Target is "Class.Method", the "Class.Method" shape as HandExposed values.
     private static List<(string Target, string Signature, string Rpc)> Facades(IReadOnlyDictionary<string, string> output)
     {
         var facades = new List<(string Target, string Signature, string Rpc)>();

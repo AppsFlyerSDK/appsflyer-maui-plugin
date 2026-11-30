@@ -21,7 +21,7 @@ internal sealed class RpcCodegenHarness : IDisposable
 
     public JsonArray Methods => Schema["methods"]!.AsArray();
 
-    public HashSet<string> NotExposed { get; } = new(NotExposedRpcMethods.All, StringComparer.Ordinal);
+    public HashSet<string> NotExposed { get; } = new(Program.NotExposed, StringComparer.Ordinal);
 
     public string GeneratedDir => Path.Combine(_root, "src", "AppsFlyer.Maui", "Generated");
 
