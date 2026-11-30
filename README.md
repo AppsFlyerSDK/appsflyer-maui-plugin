@@ -162,7 +162,7 @@ Each plugin release pins one native SDK per platform. The pins live in the repo,
 - [Ship a plugin update](docs/UPDATING.md): architecture, native SDK bumps, schema changes, smoke tests, packing, and the release checklist
 - [Release user manual](docs/RELEASE_USER_MANUAL.md): RC pipeline for operators
 - [Changelog](CHANGELOG.md)
-- [Android native shim](native/android/README.md)
+- [Update the Android native SDK](docs/UPDATING.md#update-the-android-native-sdk)
 - [iOS native versions](native/ios/VERSIONS.md)
 
 ## License

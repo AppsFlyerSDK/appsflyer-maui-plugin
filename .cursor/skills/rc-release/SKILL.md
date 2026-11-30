@@ -28,7 +28,7 @@ This skill is a thin pointer. The tooling repo owns the contract text.
 
 | Stage | Workflow file | Job or trigger |
 | --- | --- | --- |
-| `RC-PREP` | `.github/workflows/rc-release.yml` | prepare job (`workflow_dispatch`); optional Android Maven pins + iOS XCFramework refresh via `scripts/rc-prep-natives.sh` |
+| `RC-PREP` | `.github/workflows/rc-release.yml` | prepare job (`workflow_dispatch`); optional Android Maven pins via `scripts/rc-prep-natives.sh` (no iOS inputs; refresh XCFrameworks locally on macOS) |
 | `RC-E2E` | `.github/workflows/rc-release.yml` | Android and iOS E2E jobs, after `RC-PREP` |
 | `RC-PUBLISH` | `.github/workflows/rc-release.yml` | publish job (honors `dry_run`) |
 | `RC-SMOKE` | `.github/workflows/rc-smoke.yml` | `workflow_run` on RC release success, or `workflow_dispatch` |
@@ -44,7 +44,7 @@ Job names inside the files can differ from stage IDs. Check the YAML before you 
 - Scenario runner: `scripts/af-scenario-runner.sh`, copied from the tooling repo at commit `c99620093d4f9e8eac385936217cab422575b2ff` (the repo has no tags). The header in the script records this pin and the local ports applied on top of it.
 - Plans: `.af-e2e/test-plan.json` (E2E) and `.af-smoke/rc-test-plan.json` (smoke).
 - QA app: package/bundle `com.appsflyer.engagement` (shared with Flutter/RN/Capacitor QA), URL scheme `afqa-maui://`.
-- Runner labels: `ubuntu-latest` (Android E2E, promote, and the lightweight validate, release, and notify jobs) and `macos-15` (iOS E2E, `publish-rc`, and `publish-to-nuget`).
+- Runner labels: `ubuntu-latest` (Android E2E, promote, and the lightweight validate, release, summary, and failure-notify jobs) and `macos-15` (iOS E2E, `publish-rc`, and `publish-to-nuget`).
 
 ## Expected PR checks
 
@@ -52,11 +52,11 @@ A healthy RC PR needs this check green before promotion:
 
 - `rc-smoke/nuget.org`, posted by `rc-smoke.yml` after the RC is live on NuGet
 
-Android E2E and iOS E2E are jobs inside the `rc-release.yml` dispatch run, not PR checks. They gate publish through `pre-publish-gate`.
+Android E2E and iOS E2E are jobs inside the `rc-release.yml` dispatch run, not PR checks. `publish-rc` depends on them (and `run-ci`) directly.
 
 `RC-PROMOTE` checks `rc-smoke/nuget.org` specifically before it strips `-rc.N`. `success` is the only accepted result; `skipped` and missing fail the promote.
 
-The `run-ci` job in `rc-release.yml` runs the unit tests and build checks (`net10.0` only). `pre-publish-gate` requires `run-ci` to be `success` or `skipped`, plus both E2E jobs `success`, before `publish-rc` runs. A failed `run-ci` blocks the RC publish.
+The `run-ci` job in `rc-release.yml` calls `.github/workflows/ci.yml` via `workflow_call` against the release branch commit (lint, build, shim tests, C# tests, and script tests). `publish-rc` requires `run-ci` and both E2E jobs to succeed before it runs.
 
 ## When smoke runs and when it doesn't
 
@@ -70,8 +70,8 @@ Causes and remedies are in the manual's [Release gates](../../../docs/RELEASE_US
 
 - `release.yml`: a non-dry-run `workflow_dispatch` must run from `main`. `allow_existing_nuget` skips the "already on nuget.org" check but compares the local build to the published packages first.
 - `rc-smoke.yml`: only `CHANGELOG.md` and `README.md` may change after the RC tag, and a missing RC tag fails the run.
-- `rc-promote.yml`: checks out the PR head SHA and fails if a commit landed after smoke.
-- `scripts/rc-prep-natives.sh`: iOS refresh needs `codesign` (macOS) and fails closed on `ubuntu-latest`.
+- `rc-promote.yml`: checks out the PR head SHA and pushes with `--force-with-lease` against it, failing if a commit landed after smoke.
+- `scripts/rc-prep-natives.sh`: iOS refresh is local-only on macOS (needs `codesign`) and fails closed without it. The workflow doesn't call it with iOS inputs.
 
 ## Secrets consumed
 
@@ -81,7 +81,7 @@ Names only:
 | --- | --- | --- |
 | `ENV_FILE` | `RC-E2E`, `RC-SMOKE` | Test-app `.env` contents (`AF_DEV_KEY`, `AF_APPLE_APP_ID`) |
 | `NUGET_USER` | `RC-PUBLISH`, `RC-RELEASE` | nuget.org username for Trusted Publishing (`NuGet/login@v1` OIDC → short-lived key). No long-lived API key. |
-| `CI_SLACK_HOOK` | notify jobs | Incoming webhook (RN name). `#mobile_releases` plugin template (`:dotnet:` fence). Dry-run posts tagged; failures always. |
+| `CI_SLACK_HOOK` | summary / failure-notify jobs | Incoming webhook (RN name). `#mobile_releases` plugin template (`:dotnet:` fence). Dry-run posts tagged; failures always. |
 
 Trusted Publishing policies on nuget.org must allow `.github/workflows/rc-release.yml` and `.github/workflows/release.yml` for this repo.
 
