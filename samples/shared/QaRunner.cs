@@ -1,7 +1,7 @@
 using System.Text.Json;
 using AppsFlyer.Maui.Samples.Shared;
 
-namespace AppsFlyer.Maui.QA;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 /// <summary>
 /// Headless auto-run for the tooling test-app contract, mirroring the Flutter example's <c>main_page.dart</c>:
@@ -259,11 +259,11 @@ internal static class QaRunner
         }
     }
 
-    // The repo defines no stop-tracking error code; the native onError(STOP_TRACKING) text reaches us as
-    // an Sdk-kind exception message. Protocol errors and Sdk errors without "stop" in the message don't count.
+    // iOS 7.x returns Sdk code 11 with message "logEvent completed with error" (no "stop" text).
+    // Android may surface "stop" in the message; either signal means native dropped the HTTP send.
     static bool IsStopTrackingError(AppsFlyerException ex) =>
         ex.Kind == AppsFlyerExceptionKind.Sdk
-        && ex.Message.Contains("stop", StringComparison.OrdinalIgnoreCase);
+        && (ex.Code == 11 || ex.Message.Contains("stop", StringComparison.OrdinalIgnoreCase));
 
     static async Task<bool> LogEventAsync(
         string name,

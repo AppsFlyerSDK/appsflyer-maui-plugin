@@ -1,7 +1,7 @@
 using AppsFlyer.Maui.Samples.Shared;
 using Microsoft.Maui.Controls.Shapes;
 
-namespace AppsFlyer.Maui.Samples.Smoke;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 /// <summary>QA page: phase line, terminal log, E2E status rows. Auto-runs once per process.</summary>
 public class MainPage : ContentPage
@@ -11,15 +11,16 @@ public class MainPage : ContentPage
     static readonly Color TerminalBg = Color.FromArgb("#111111");
     static readonly Color TerminalFg = Color.FromArgb("#7CFC9A");
     static readonly Color TerminalStroke = Color.FromArgb("#2A2A2A");
-    static readonly Color TerminalHeaderBg = Color.FromArgb("#1A1A1A");
-    static readonly Color PassAccent = Color.FromArgb("#2E7D32");
-    static readonly Color FailAccent = Color.FromArgb("#C62828");
-    static readonly Color PendingAccent = Color.FromArgb("#BDBDBD");
-    static readonly Color RowStroke = Color.FromArgb("#E0E0E0");
+    static readonly Color TerminalHeaderFg = Color.FromArgb("#5A8F6A");
+    static readonly Color PassStroke = Color.FromArgb("#2E7D32");
+    static readonly Color FailStroke = Color.FromArgb("#C62828");
+    static readonly Color PendingStroke = Color.FromArgb("#BDBDBD");
     static readonly Color PhaseFg = Color.FromArgb("#78909C");
-    static readonly Color PurposeFg = Color.FromArgb("#607D8B");
+    static readonly Color Hairline = Color.FromArgb("#E0E0E0");
+    static readonly Color MutedId = Color.FromArgb("#37474F");
+    static readonly Color MutedPurpose = Color.FromArgb("#78909C");
 
-    static readonly (string Id, string Purpose)[] Rows =
+    static readonly (string Id, string Purpose)[] Cases =
     [
         ("E2E-001", "Cold launch"),
         ("E2E-002", "Background deep link"),
@@ -37,6 +38,7 @@ public class MainPage : ContentPage
         Text = "Idle",
         FontSize = 12,
         FontFamily = "monospace",
+        CharacterSpacing = 0.5,
         TextColor = PhaseFg,
     };
 
@@ -50,7 +52,7 @@ public class MainPage : ContentPage
 
     readonly ScrollView _logScroll = new();
     readonly List<string> _logLines = [];
-    readonly Dictionary<string, (BoxView Accent, Label Status)> _rows = new();
+    readonly Dictionary<string, (Label Status, BoxView Accent)> _rows = new();
 
     public MainPage()
     {
@@ -63,20 +65,6 @@ public class MainPage : ContentPage
         _logScroll.Content = _log;
         _logScroll.Padding = new Thickness(12);
 
-        var terminalHeader = new Border
-        {
-            BackgroundColor = TerminalHeaderBg,
-            StrokeThickness = 0,
-            Padding = new Thickness(12, 6),
-            Content = new Label
-            {
-                Text = "AF_QA",
-                FontSize = 11,
-                FontFamily = "monospace",
-                TextColor = TerminalFg,
-            },
-        };
-
         var terminalBody = new Grid
         {
             RowDefinitions =
@@ -85,7 +73,14 @@ public class MainPage : ContentPage
                 new RowDefinition(GridLength.Star),
             },
         };
-        terminalBody.Add(terminalHeader, 0, 0);
+        terminalBody.Add(new Label
+        {
+            Text = "AF_QA",
+            FontSize = 11,
+            FontFamily = "monospace",
+            TextColor = TerminalHeaderFg,
+            Padding = new Thickness(12, 8, 12, 4),
+        }, 0, 0);
         terminalBody.Add(_logScroll, 0, 1);
 
         var terminal = new Border
@@ -98,19 +93,10 @@ public class MainPage : ContentPage
             Content = terminalBody,
         };
 
-        var header = new Label
-        {
-            Text = "AppsFlyer QA",
-            FontSize = 22,
-            FontAttributes = FontAttributes.Bold,
-        };
-
-        var statusList = BuildStatusList();
-
         var root = new Grid
         {
             Padding = 16,
-            RowSpacing = 10,
+            RowSpacing = 8,
             RowDefinitions =
             {
                 new RowDefinition(GridLength.Auto),
@@ -119,35 +105,30 @@ public class MainPage : ContentPage
                 new RowDefinition(GridLength.Auto),
             },
         };
-        root.Add(header, 0, 0);
+        root.Add(new Label
+        {
+            Text = "AppsFlyer QA",
+            FontSize = 20,
+            FontAttributes = FontAttributes.Bold,
+        }, 0, 0);
         root.Add(_phase, 0, 1);
         root.Add(terminal, 0, 2);
-        root.Add(statusList, 0, 3);
+        root.Add(BuildStatusList(), 0, 3);
+
         Content = root;
     }
 
     View BuildStatusList()
     {
-        var stack = new VerticalStackLayout { Spacing = 6 };
-        foreach (var (id, purpose) in Rows)
+        var stack = new VerticalStackLayout { Spacing = 4 };
+
+        foreach (var (id, purpose) in Cases)
         {
             var accent = new BoxView
             {
                 WidthRequest = 4,
-                Color = PendingAccent,
+                Color = PendingStroke,
                 VerticalOptions = LayoutOptions.Fill,
-            };
-            var idLabel = new Label
-            {
-                Text = id,
-                FontAttributes = FontAttributes.Bold,
-                FontSize = 13,
-            };
-            var purposeLabel = new Label
-            {
-                Text = purpose,
-                FontSize = 12,
-                TextColor = PurposeFg,
             };
             var status = new Label
             {
@@ -160,16 +141,31 @@ public class MainPage : ContentPage
 
             var textCol = new VerticalStackLayout
             {
-                Spacing = 2,
+                Spacing = 0,
                 VerticalOptions = LayoutOptions.Center,
-                Children = { idLabel, purposeLabel },
+                Children =
+                {
+                    new Label
+                    {
+                        Text = id,
+                        FontSize = 12,
+                        FontAttributes = FontAttributes.Bold,
+                        TextColor = MutedId,
+                    },
+                    new Label
+                    {
+                        Text = purpose,
+                        FontSize = 11,
+                        TextColor = MutedPurpose,
+                    },
+                },
             };
 
             var inner = new Grid
             {
                 ColumnDefinitions =
                 {
-                    new ColumnDefinition(GridLength.Auto),
+                    new ColumnDefinition(new GridLength(4)),
                     new ColumnDefinition(GridLength.Star),
                     new ColumnDefinition(GridLength.Auto),
                 },
@@ -181,14 +177,14 @@ public class MainPage : ContentPage
 
             var row = new Border
             {
-                Stroke = RowStroke,
+                Stroke = Hairline,
                 StrokeThickness = 1,
                 BackgroundColor = Colors.Transparent,
-                Padding = new Thickness(0, 8, 10, 8),
+                Padding = new Thickness(0, 6, 10, 6),
                 Content = inner,
             };
 
-            _rows[id] = (accent, status);
+            _rows[id] = (status, accent);
             stack.Children.Add(row);
         }
 
@@ -202,7 +198,7 @@ public class MainPage : ContentPage
         E2eStatus.Load();
 
         if (Interlocked.Exchange(ref _started, 1) == 0)
-            _ = Task.Run(QaRunner.RunOnceAsync);
+            _ = QaRunner.RunAsync();
     }
 
     protected override void OnDisappearing()
@@ -221,7 +217,7 @@ public class MainPage : ContentPage
         _subscribed = true;
         E2eStatus.PhaseChanged += OnPhaseChanged;
         E2eStatus.Changed += OnStatusChanged;
-        AfDemoLogger.LineLogged += OnLineLogged;
+        AfQaLogger.LineLogged += OnLineLogged;
         E2eStatus.Load();
     }
 
@@ -233,14 +229,14 @@ public class MainPage : ContentPage
         _subscribed = false;
         E2eStatus.PhaseChanged -= OnPhaseChanged;
         E2eStatus.Changed -= OnStatusChanged;
-        AfDemoLogger.LineLogged -= OnLineLogged;
+        AfQaLogger.LineLogged -= OnLineLogged;
     }
 
     void OnPhaseChanged(string phase) =>
         Dispatcher.Dispatch(() => _phase.Text = phase);
 
     void OnStatusChanged(string id, bool? pass) =>
-        Dispatcher.Dispatch(() => ApplyCard(id, pass));
+        Dispatcher.Dispatch(() => ApplyStatus(id, pass));
 
     void OnLineLogged(string line) =>
         Dispatcher.Dispatch(() => AppendLog(line));
@@ -255,28 +251,16 @@ public class MainPage : ContentPage
         _ = _logScroll.ScrollToAsync(_log, ScrollToPosition.End, false);
     }
 
-    void ApplyCard(string id, bool? pass)
+    void ApplyStatus(string id, bool? pass)
     {
         if (!_rows.TryGetValue(id, out var r))
             return;
 
-        r.Status.Text = pass switch
+        (r.Status.Text, r.Status.TextColor, r.Accent.Color) = pass switch
         {
-            true => "Pass",
-            false => "Fail",
-            null => "Pending",
-        };
-        r.Status.TextColor = pass switch
-        {
-            true => PassAccent,
-            false => FailAccent,
-            null => Colors.Gray,
-        };
-        r.Accent.Color = pass switch
-        {
-            true => PassAccent,
-            false => FailAccent,
-            null => PendingAccent,
+            true => ("Pass", PassStroke, PassStroke),
+            false => ("Fail", FailStroke, FailStroke),
+            null => ("Pending", Colors.Gray, PendingStroke),
         };
     }
 }

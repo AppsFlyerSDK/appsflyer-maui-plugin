@@ -1,18 +1,21 @@
 <Project>
   <!--
     Reads DEV_KEY / APP_ID (tooling contract) into QaEnv.g.cs, falling back to AF_DEV_KEY / AF_APPLE_APP_ID.
-    Uses ./.env when present, else the repo-root .env. Missing keys compile to "" so the app can log
-    [AF_QA][CONFIG] DEV_KEY missing and exit instead of failing the build.
+    Imported by the QA, Smoke, and TestApp samples. Uses the app project's ./.env when present, else the
+    repo-root .env. Set <QaEnvRequired>true</QaEnvRequired> to fail the build when .env or keys are missing;
+    otherwise missing keys compile to "" so the app can log [AF_QA][CONFIG] DEV_KEY missing and exit.
   -->
   <PropertyGroup>
-    <_QaDotEnvPath>$(MSBuildThisFileDirectory).env</_QaDotEnvPath>
+    <_QaDotEnvPath>$(MSBuildProjectDirectory)/.env</_QaDotEnvPath>
     <_QaDotEnvPath Condition="!Exists('$(_QaDotEnvPath)')">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../.env'))</_QaDotEnvPath>
     <_QaEnvPattern>(?s:\A.*?(?:^|\n)[ \t]*(?:export[ \t]+)?{0}[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^#\r\n]*?))[ \t]*(?:#[^\r\n]*)?\r?(?:\n.*)?\z|\A.*\z)</_QaEnvPattern>
   </PropertyGroup>
 
   <!-- No Inputs/Outputs: the source .env can switch between paths; WriteOnlyWhenDifferent avoids recompiles. -->
   <Target Name="GenerateQaEnvFromDotEnv" BeforeTargets="BeforeCompile;CoreCompile">
-    <Warning Condition="!Exists('$(_QaDotEnvPath)')"
+    <Error Condition="'$(QaEnvRequired)' == 'true' And !Exists('$(_QaDotEnvPath)')"
+           Text="Missing $(_QaDotEnvPath). Copy .env.example to .env and set DEV_KEY / APP_ID (or AF_DEV_KEY / AF_APPLE_APP_ID)." />
+    <Warning Condition="'$(QaEnvRequired)' != 'true' And !Exists('$(_QaDotEnvPath)')"
              Text="Missing $(_QaDotEnvPath). The QA app will log [AF_QA][CONFIG] DEV_KEY missing and exit." />
     <PropertyGroup>
       <_QaDotEnv Condition="Exists('$(_QaDotEnvPath)')">$([System.IO.File]::ReadAllText('$(_QaDotEnvPath)'))</_QaDotEnv>
@@ -21,11 +24,13 @@
       <_QaAppId>$([System.Text.RegularExpressions.Regex]::Replace($(_QaDotEnv), $(_QaEnvPattern.Replace('{0}', 'APP_ID')), '$1$2$3').Trim())</_QaAppId>
       <_QaAppId Condition="'$(_QaAppId)' == ''">$([System.Text.RegularExpressions.Regex]::Replace($(_QaDotEnv), $(_QaEnvPattern.Replace('{0}', 'AF_APPLE_APP_ID')), '$1$2$3').Trim())</_QaAppId>
     </PropertyGroup>
+    <Error Condition="'$(QaEnvRequired)' == 'true' And ('$(_QaDevKey)' == '' Or '$(_QaAppId)' == '')"
+           Text="$(_QaDotEnvPath) must set valid DEV_KEY / APP_ID (or AF_DEV_KEY / AF_APPLE_APP_ID) matching [A-Za-z0-9_.-]+." />
     <!-- Values are spliced into C# source; reject anything outside the key alphabet. -->
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch($(_QaDevKey), '^[A-Za-z0-9_.-]*\z')) Or !$([System.Text.RegularExpressions.Regex]::IsMatch($(_QaAppId), '^[A-Za-z0-9_.-]*\z'))"
            Text="$(_QaDotEnvPath): DEV_KEY / APP_ID must match [A-Za-z0-9_.-]*." />
     <WriteLinesToFile File="$(IntermediateOutputPath)QaEnv.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="// &lt;auto-generated/&gt;;namespace AppsFlyer.Maui.QA%3B;internal static class QaEnv { public const string DevKey = &quot;$(_QaDevKey)&quot;%3B public const string AppId = &quot;$(_QaAppId)&quot;%3B }" />
+                      Lines="// &lt;auto-generated/&gt;;namespace AppsFlyer.Maui.Samples.Shared%3B;internal static class QaEnv { public const string DevKey = &quot;$(_QaDevKey)&quot;%3B public const string AppId = &quot;$(_QaAppId)&quot;%3B }" />
     <ItemGroup>
       <Compile Include="$(IntermediateOutputPath)QaEnv.g.cs" />
       <FileWrites Include="$(IntermediateOutputPath)QaEnv.g.cs" />

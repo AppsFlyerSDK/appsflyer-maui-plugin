@@ -2,8 +2,9 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 
-namespace AppsFlyer.Maui.QA;
+namespace AppsFlyer.Maui.Samples.Shared;
 
+// Explicit Name keeps the component stable (.MainActivity) for `am start -n com.appsflyer.engagement/.MainActivity`.
 [Activity(
     Name = "com.appsflyer.engagement.MainActivity",
     Theme = "@style/Maui.SplashTheme",

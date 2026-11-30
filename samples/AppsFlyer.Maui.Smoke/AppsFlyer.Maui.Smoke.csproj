@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    RC smoke app (DELIVERY-135494). Same behavior as the QA app contract (app id com.appsflyer.engagement,
-    scheme afqa-maui://, [AF_QA] markers, auto-run), but it consumes AppsFlyer.Maui as a PackageReference
+    RC smoke app (DELIVERY-135494). Same harness as the QA app (compiled from ../shared: MainPage, QaRunner,
+    AfQaLogger, MauiProgram; app id com.appsflyer.engagement, scheme afqa-maui://, [AF_QA] markers, auto-run), but it consumes AppsFlyer.Maui as a PackageReference
     so the post-publish RC artifact is what gets exercised. Nothing here links to src/ or other samples.
 
     The version below is a PLACEHOLDER. rc-smoke.yml passes -p:AppsFlyerMauiVersion=<X.Y.Z-rcN> on
@@ -23,9 +23,9 @@
     <ApplicationVersion>1</ApplicationVersion>
     <!-- androidx.tracing (via AF Android SDK deps) declares minSdk 23. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
+    <AndroidManifest Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">..\shared\Platforms\Android\AndroidManifest.xml</AndroidManifest>
     <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
-    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
     <ValidateXcodeVersion>false</ValidateXcodeVersion>
     <MtouchLink>None</MtouchLink>
     <NoWarn>$(NoWarn);CA1422</NoWarn>
@@ -34,8 +34,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#1E6FFF" />
-    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#1E6FFF" BaseSize="128,128" />
+    <MauiIcon Include="..\shared\Resources\AppIcon\appicon.svg" ForegroundFile="..\shared\Resources\AppIcon\appiconfg.svg" Color="#1E6FFF" />
+    <MauiSplashScreen Include="..\shared\Resources\Splash\splash.svg" Color="#1E6FFF" BaseSize="128,128" />
   </ItemGroup>
 
   <ItemGroup>
@@ -44,15 +44,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\shared\E2eStatus.cs" Link="E2eStatus.cs" />
+    <Compile Include="..\shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- Keep Swift ObjC bridge class from dead-strip when ForceLoad static libs are linked. -->
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-ios'))">
-    <_CustomLinkFlags Include="-u" />
-    <_CustomLinkFlags Include="_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge" />
-    <PartialAppManifest Include="Platforms\iOS\Info.plist" />
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <Compile Include="..\shared\Platforms\Android\*.cs" Link="Platforms\Android\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <Import Project="..\GenerateSampleEnv.targets" />
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <Compile Include="..\shared\Platforms\iOS\*.cs" Link="Platforms\iOS\%(Filename)%(Extension)" />
+    <None Include="..\shared\Platforms\iOS\Info.plist" Link="Platforms\iOS\Info.plist" LogicalName="Info.plist" />
+    <PartialAppManifest Include="..\shared\Platforms\iOS\Info.plist" />
+  </ItemGroup>
+
+  <Import Project="..\shared\QaEnv.targets" />
 </Project>

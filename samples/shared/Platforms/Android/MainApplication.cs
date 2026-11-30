@@ -1,7 +1,7 @@
 using Android.App;
 using Android.Runtime;
 
-namespace AppsFlyer.Maui.Samples.Smoke;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 [Application]
 public class MainApplication : MauiApplication

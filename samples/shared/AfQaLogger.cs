@@ -3,12 +3,13 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
-namespace AppsFlyer.Maui.QA;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 /// <summary>
 /// Port of the Flutter example's <c>AfQaLogger</c>: every line is <c>[AF_QA][tag] message</c>, read by
 /// <c>af-scenario-runner</c>. Android writes to logcat; iOS writes to stdout and appends to
 /// <c>Documents/af_qa_logs.txt</c>, which the runner reads off the simulator.
+/// Shared by the QA and Smoke apps; Android uses logcat only (no stdout/file copy) so marker counts in plans aren't doubled.
 /// </summary>
 internal static class AfQaLogger
 {

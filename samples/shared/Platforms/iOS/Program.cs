@@ -1,6 +1,6 @@
 using UIKit;
 
-namespace AppsFlyer.Maui.QA;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 public static class Program
 {

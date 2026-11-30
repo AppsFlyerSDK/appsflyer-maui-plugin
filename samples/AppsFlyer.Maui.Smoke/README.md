@@ -6,7 +6,7 @@ Post-publish RC smoke app for DELIVERY-135494. It behaves like the QA app contra
 | :--- | :--- |
 | App id | `com.appsflyer.engagement` (Android and iOS) |
 | URL scheme | `afqa-maui://` |
-| Log contract | `[AF_QA]...` lines on stdout, logcat tag `AF_QA`, and `af_qa_logs.txt` in the app data dir |
+| Log contract | `[AF_QA]...` lines: logcat tag `AF_QA` on Android; stdout and `Documents/af_qa_logs.txt` on iOS |
 | Auto-run | Starts on first page appearance; no taps needed |
 | Plan | `.af-smoke/rc-test-plan.json` (SMOKE-001..003) |
 
@@ -34,14 +34,15 @@ dotnet build samples/AppsFlyer.Maui.Smoke/AppsFlyer.Maui.Smoke.csproj -f net10.0
 
 ## Isolation
 
-- No `ProjectReference` to QA, TestApp, or `src/`. The only shared compile is a linked `samples/shared/E2eStatus.cs`.
+- No `ProjectReference` to QA, TestApp, or `src/`. The harness (`MainPage`, `QaRunner`, `AfQaLogger`, `App`, `MauiProgram`, `E2eStatus`), platform entry points and manifests (`samples/shared/Platforms/{Android,iOS}/`), and icon/splash SVGs (`samples/shared/Resources/`) are shared with the QA app. Only the package reference and icon/splash tint color (`#1E6FFF`) differ.
 - A local `Directory.Build.props` stops the repo-root props (version, analyzers, `AFCiNet10` paths) from applying.
-- Imports `samples/GenerateSampleEnv.targets`, which reads `AF_DEV_KEY` and `AF_APPLE_APP_ID` from the repo-root `.env`. `AF_DEV_KEY` and `AF_APPLE_APP_ID` env vars win at runtime.
+- Imports `samples/shared/QaEnv.targets`, which reads `DEV_KEY` / `APP_ID` (or `AF_DEV_KEY` / `AF_APPLE_APP_ID`) from `samples/AppsFlyer.Maui.Smoke/.env`, else the repo-root `.env`. Launch env vars win at runtime. A missing key logs `[AF_QA][CONFIG]` and exits instead of failing the build.
+- Logging is `AfQaLogger`: Android writes to logcat only (tag `AF_QA`); iOS writes stdout plus `Documents/af_qa_logs.txt`.
 
 ## Deep links
 
 - Android: the `afqa-maui` intent filter on `MainActivity`; the plugin's lifecycle hooks forward the intent.
-- iOS: `CFBundleURLTypes` in `Info.plist`. For `simctl launch ... -deepLinkURL <url>`, the app replays the URL through `PerformDeepLinking` after Start, which avoids the simulator's "Open in app?" prompt.
+- iOS: `CFBundleURLTypes` in `Info.plist`. For `simctl launch ... -deepLinkURL <url>`, `AppDelegate` replays the URL through `OpenUrl` (the real scheme hook) five seconds after launch, which avoids the simulator's "Open in app?" prompt.
 - ATT is never prompted, because CI can't dismiss the dialog.
 
 ## Build outputs

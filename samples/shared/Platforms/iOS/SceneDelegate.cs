@@ -1,6 +1,6 @@
 using Foundation;
 
-namespace AppsFlyer.Maui.Samples.Smoke;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 [Register("SceneDelegate")]
 public class SceneDelegate : MauiUISceneDelegate;

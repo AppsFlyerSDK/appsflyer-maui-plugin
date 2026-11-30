@@ -8,41 +8,40 @@ public partial class MainPage : ContentPage
 {
     static int _sdkStarted;
     readonly CartStore _cart = CartStore.Instance;
-    Window? _window;
+    bool _subscribed;
 
     public MainPage()
     {
         InitializeComponent();
+        Loaded += (_, _) => Subscribe();
+        Unloaded += (_, _) => Unsubscribe();
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        if (_window is null)
-        {
-            AppsFlyerSdk.Default.ConversionDataReceived -= OnConversionData;
-            AppsFlyerSdk.Default.ConversionDataReceived += OnConversionData;
-            AppsFlyerSdk.Default.DeepLinkReceived -= OnDeepLink;
-            AppsFlyerSdk.Default.DeepLinkReceived += OnDeepLink;
-            if (Window is { } window)
-            {
-                _window = window;
-                window.Destroying += OnWindowDestroying;
-            }
-        }
+        Subscribe();
 
         if (Interlocked.Exchange(ref _sdkStarted, 1) == 0)
             _ = TestAppRunner.RunAsync();
     }
 
-    void OnWindowDestroying(object? sender, EventArgs e)
+    void Subscribe()
     {
-        if (_window is not null)
-        {
-            _window.Destroying -= OnWindowDestroying;
-            _window = null;
-        }
+        if (_subscribed)
+            return;
 
+        _subscribed = true;
+        AppsFlyerSdk.Default.ConversionDataReceived += OnConversionData;
+        AppsFlyerSdk.Default.DeepLinkReceived += OnDeepLink;
+    }
+
+    void Unsubscribe()
+    {
+        if (!_subscribed)
+            return;
+
+        _subscribed = false;
         AppsFlyerSdk.Default.ConversionDataReceived -= OnConversionData;
         AppsFlyerSdk.Default.DeepLinkReceived -= OnDeepLink;
     }

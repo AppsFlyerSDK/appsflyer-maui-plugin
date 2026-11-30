@@ -1,4 +1,4 @@
-namespace AppsFlyer.Maui.Samples.Smoke;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 public class App : Application
 {

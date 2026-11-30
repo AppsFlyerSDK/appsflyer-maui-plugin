@@ -1,7 +1,7 @@
 using Foundation;
 using UIKit;
 
-namespace AppsFlyer.Maui.QA;
+namespace AppsFlyer.Maui.Samples.Shared;
 
 [Register("AppDelegate")]
 public class AppDelegate : MauiUIApplicationDelegate

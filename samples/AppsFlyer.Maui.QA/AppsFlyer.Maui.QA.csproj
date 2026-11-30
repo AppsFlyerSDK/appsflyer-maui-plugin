@@ -13,6 +13,7 @@
     <ApplicationVersion>1</ApplicationVersion>
     <!-- androidx.tracing (via AF Android SDK deps) declares minSdk 23. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
+    <AndroidManifest Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">..\shared\Platforms\Android\AndroidManifest.xml</AndroidManifest>
     <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
     <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
@@ -25,8 +26,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
-    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
+    <MauiIcon Include="..\shared\Resources\AppIcon\appicon.svg" ForegroundFile="..\shared\Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
+    <MauiSplashScreen Include="..\shared\Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,15 +39,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\shared\E2eStatus.cs" Link="E2eStatus.cs" />
+    <Compile Include="..\shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- Keep Swift ObjC bridge class from dead-strip when ForceLoad static libs are linked. -->
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-ios'))">
-    <_CustomLinkFlags Include="-u" />
-    <_CustomLinkFlags Include="_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge" />
-    <PartialAppManifest Include="Platforms\iOS\Info.plist" />
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <Compile Include="..\shared\Platforms\Android\*.cs" Link="Platforms\Android\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <Import Project="QaEnv.targets" />
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <Compile Include="..\shared\Platforms\iOS\*.cs" Link="Platforms\iOS\%(Filename)%(Extension)" />
+    <None Include="..\shared\Platforms\iOS\Info.plist" Link="Platforms\iOS\Info.plist" LogicalName="Info.plist" />
+    <PartialAppManifest Include="..\shared\Platforms\iOS\Info.plist" />
+  </ItemGroup>
+
+  <Import Project="..\shared\QaEnv.targets" />
 </Project>
