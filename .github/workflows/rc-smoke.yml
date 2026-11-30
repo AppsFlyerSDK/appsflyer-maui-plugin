@@ -186,50 +186,10 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.head_sha }}
 
-      - name: Free disk space
-        run: bash scripts/free-disk-linux.sh
-
-      - name: Enable KVM group perms
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm
-
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - name: Setup Android runner
+        uses: ./.github/actions/setup-android-runner
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        env:
-          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
-        with:
-          global-json-file: global.json
-
-      # Linux can't install ios workloads; smoke builds -f net10.0-android only.
-      - name: Install .NET workloads
-        run: dotnet workload install maui-android
-
-      - name: Write .env
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          set -euo pipefail
-          : "${ENV_FILE:?ENV_FILE secret is not set}"
-          while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]]; then continue; fi
-            [[ "$line" == *=* ]] || continue
-            line="${line#export }"
-            val="${line#*=}"; val="${val%$'\r'}"
-            val="${val%"${val##*[![:space:]]}"}"
-            val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
-            if [[ ${#val} -ge 4 ]]; then echo "::add-mask::${val}"; fi
-          done <<< "$ENV_FILE"
-          printf '%s\n' "$ENV_FILE" > .env && chmod 600 .env
+          env_file: ${{ secrets.ENV_FILE }}
 
       # TargetFrameworks override keeps Linux restore from evaluating the iOS TFM.
       - name: Restore RC from nuget.org (retry for CDN lag)
@@ -304,19 +264,7 @@ jobs:
       - name: Write .env
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          set -euo pipefail
-          : "${ENV_FILE:?ENV_FILE secret is not set}"
-          while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]]; then continue; fi
-            [[ "$line" == *=* ]] || continue
-            line="${line#export }"
-            val="${line#*=}"; val="${val%$'\r'}"
-            val="${val%"${val##*[![:space:]]}"}"
-            val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
-            if [[ ${#val} -ge 4 ]]; then echo "::add-mask::${val}"; fi
-          done <<< "$ENV_FILE"
-          printf '%s\n' "$ENV_FILE" > .env && chmod 600 .env
+        run: bash scripts/write-env.sh
 
       - name: Restore RC from nuget.org (retry for CDN lag)
         run: |
@@ -345,10 +293,12 @@ jobs:
           path: .af-smoke/reports/
           retention-days: 30
 
+  # Post rc-smoke/nuget.org check run (success/failure when smoke ran, skipped otherwise).
+  # rc-promote.yml accepts only `success`; `skipped` still blocks promotion.
   post-check-run:
     name: Post rc-smoke/nuget.org check run
     needs: [resolve, smoke-android, smoke-ios]
-    if: always() && needs.resolve.outputs.should_run == 'true' && needs.resolve.outputs.head_sha != ''
+    if: always() && needs.resolve.outputs.head_sha != ''
     runs-on: ubuntu-latest
     permissions:
       checks: write
@@ -357,29 +307,45 @@ jobs:
         uses: actions/github-script@v8
         env:
           HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
+          SHOULD_RUN: ${{ needs.resolve.outputs.should_run }}
+          SKIP_REASON: ${{ needs.resolve.outputs.skip_reason }}
           RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
           ANDROID_RESULT: ${{ needs.smoke-android.result }}
           IOS_RESULT: ${{ needs.smoke-ios.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
           script: |
-            const { HEAD_SHA, RC_VERSION, ANDROID_RESULT, IOS_RESULT, RUN_URL, CHECK_NAME } = process.env;
-            const bothGreen = ANDROID_RESULT === 'success' && IOS_RESULT === 'success';
+            const { HEAD_SHA, SHOULD_RUN, SKIP_REASON, RC_VERSION, ANDROID_RESULT, IOS_RESULT, RUN_URL, CHECK_NAME } = process.env;
+            const reasonLabels = {
+              dry_run: 'Parent RC-release run was a dry run',
+              not_on_nuget: 'RC not indexed on nuget.org in time',
+              version_mismatch: 'Directory.Build.props on the release branch does not match the RC version'
+            };
+            let conclusion, title, summary;
+            if (SHOULD_RUN === 'true') {
+              const bothGreen = ANDROID_RESULT === 'success' && IOS_RESULT === 'success';
+              conclusion = bothGreen ? 'success' : 'failure';
+              title = bothGreen ? 'rc-smoke PASS' : 'rc-smoke FAIL';
+              summary = `rc-smoke on nuget.org RC \`${RC_VERSION}\`\n\n` +
+                `- Android: **${ANDROID_RESULT}**\n` +
+                `- iOS: **${IOS_RESULT}**\n\n` +
+                `Reports: ${RUN_URL}`;
+            } else {
+              conclusion = 'skipped';
+              title = 'rc-smoke skipped';
+              summary = `Skipped: ${reasonLabels[SKIP_REASON] || SKIP_REASON}\n\n` +
+                `Version: \`${RC_VERSION || '(unknown)'}\`\n\nRun: ${RUN_URL}\n\n` +
+                `rc-promote.yml does not accept \`skipped\`. Publish the RC for real (\`dry_run=false\`) or rerun this workflow once it is indexed.`;
+            }
             await github.rest.checks.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
               name: CHECK_NAME,
               head_sha: HEAD_SHA,
               status: 'completed',
-              conclusion: bothGreen ? 'success' : 'failure',
+              conclusion,
               details_url: RUN_URL,
-              output: {
-                title: bothGreen ? 'rc-smoke PASS' : 'rc-smoke FAIL',
-                summary: `rc-smoke on nuget.org RC \`${RC_VERSION}\`\n\n` +
-                  `- Android: **${ANDROID_RESULT}**\n` +
-                  `- iOS: **${IOS_RESULT}**\n\n` +
-                  `Reports: ${RUN_URL}`
-              }
+              output: { title, summary }
             });
 
   # Same secret as RN: CI_SLACK_HOOK. Fire only when a real smoke run fails.
@@ -399,44 +365,3 @@ jobs:
             {
               "text": "<!here>\n:warning: *MAUI rc-smoke failed for `${{ needs.resolve.outputs.rc_version }}`*\n\nThe RC is published on nuget.org but smoke checks did not pass on the artifact. Production promotion is blocked.\n\n*Smoke results:*\n• iOS: ${{ needs.smoke-ios.result }}\n• Android: ${{ needs.smoke-android.result }}\n\n*Branch:* ${{ needs.resolve.outputs.release_branch }}\n*Run:* ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n*Next step:* Bump to `rc.N+1` and rerun the RC-release workflow with `dry_run=false`. Republishing the same RC version is not supported by NuGet."
             }
-
-  # Post a skipped check so promotion can tell "not applicable" from "failing".
-  # rc-promote.yml still blocks on skipped.
-  post-skipped-check:
-    name: Post rc-smoke/nuget.org (skipped)
-    needs: resolve
-    if: needs.resolve.outputs.should_run == 'false' && needs.resolve.outputs.head_sha != ''
-    runs-on: ubuntu-latest
-    permissions:
-      checks: write
-    steps:
-      - name: Post skipped check run
-        uses: actions/github-script@v8
-        env:
-          HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
-          SKIP_REASON: ${{ needs.resolve.outputs.skip_reason }}
-          RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          script: |
-            const { HEAD_SHA, SKIP_REASON, RC_VERSION, RUN_URL, CHECK_NAME } = process.env;
-            const reasonLabels = {
-              dry_run: 'Parent RC-release run was a dry run',
-              not_on_nuget: 'RC not indexed on nuget.org in time',
-              version_mismatch: 'Directory.Build.props on the release branch does not match the RC version'
-            };
-            await github.rest.checks.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              name: CHECK_NAME,
-              head_sha: HEAD_SHA,
-              status: 'completed',
-              conclusion: 'skipped',
-              details_url: RUN_URL,
-              output: {
-                title: 'rc-smoke skipped',
-                summary: `Skipped: ${reasonLabels[SKIP_REASON] || SKIP_REASON}\n\n` +
-                  `Version: \`${RC_VERSION || '(unknown)'}\`\n\nRun: ${RUN_URL}\n\n` +
-                  `rc-promote.yml does not accept \`skipped\`. Publish the RC for real (\`dry_run=false\`) or rerun this workflow once it is indexed.`
-              }
-            });

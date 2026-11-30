@@ -3,6 +3,13 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Optional git ref or SHA to check out (empty = default workflow ref)'
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -16,6 +23,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
@@ -25,6 +34,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
@@ -34,6 +45,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -49,12 +62,13 @@ jobs:
       checks: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
       - run: make ci-test
-      - run: bash scripts/test-ios-launch-retry.sh
-      - run: bash scripts/test-validate-check.sh
+      - run: for t in scripts/test-*.sh; do bash "$t"; done
       - uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
         # al: skip check-run report on fork PRs (read-only GITHUB_TOKEN); use a workflow_run consumer of test-results if fork annotations are needed
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}

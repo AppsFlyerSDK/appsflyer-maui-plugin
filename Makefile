@@ -37,23 +37,10 @@ SMOKE_WAIT = for _ in $$(seq 1 $(SMOKE_TIMEOUT)); do grep -q 'AF_SMOKE RESULT=' 
 	grep -q 'AF_SMOKE RESULT=PASS' "$$log" || { echo "Smoke failed or no RESULT within $(SMOKE_TIMEOUT)s (log: $$log)"; exit 1; }
 # Source .env for AF_* (iOS: SIMCTL_CHILD_*; Android: SampleEnv).
 SMOKE_LOAD_ENV = test -f .env || { echo 'Missing .env; copy .env.example to .env'; exit 1; }; set -a; . ./.env; set +a
-# QA E2E: Makefile owns rebuild-vs-skip via source fingerprint (FORCE_BUILD=1 / SKIP_BUILD=1 override).
+# QA E2E: relies on MSBuild incremental build (SKIP_BUILD=1 skips build).
 E2E_PLAN ?= .af-e2e/test-plan.json
-E2E_STAMP_DIR := artifacts/e2e
-E2E_QA_APK := samples/AppsFlyer.Maui.QA/bin/$(CONFIGURATION)/net10.0-android/com.appsflyer.engagement-Signed.apk
-E2E_QA_IOS_APP := samples/AppsFlyer.Maui.QA/bin/$(CONFIGURATION)/net10.0-ios26.0/iossimulator-arm64/AppsFlyer.Maui.QA.app
-# Runner never --build: we build above when the fingerprint changes.
+# Runner never --build: e2e-android / e2e-ios run dotnet build above unless SKIP_BUILD=1.
 E2E_RUN = $(SMOKE_LOAD_ENV); bash scripts/af-scenario-runner.sh --plan $(E2E_PLAN) --platform
-# Fingerprint QA + plugin sources (skips bin/obj). $$$$ → shell $$E2E_BINDINGS after make expansion.
-E2E_FP = { \
-	find samples/AppsFlyer.Maui.QA samples/shared src/AppsFlyer.Maui $$$$E2E_BINDINGS \
-		\( -path '*/bin/*' -o -path '*/obj/*' \) -prune -o \
-		-type f \( -name '*.cs' -o -name '*.csproj' -o -name '*.targets' -o -name '*.props' \
-			-o -name '*.xml' -o -name '*.plist' -o -name '*.svg' -o -name '*.json' \) -print; \
-	printf '%s\n' .af-e2e/test-plan.json; \
-	test -f samples/AppsFlyer.Maui.QA/.env && printf '%s\n' samples/AppsFlyer.Maui.QA/.env; \
-	test -f .env && printf '%s\n' .env; \
-	} | LC_ALL=C sort -u | xargs shasum 2>/dev/null; printf 'EMBED=%s CFG=%s\n' "$(EMBED_ASSEMBLIES)" "$(CONFIGURATION)"
 # Local tool from .config/dotnet-tools.json (pinned); restore before use.
 ROSLYNATOR := $(DOTNET) tool run roslynator
 # Ubuntu CI has no android/ios workloads; AppsFlyer.Maui.csproj honors AFCiNet10.
@@ -87,7 +74,7 @@ pack: ## Pack Maui + bindings into artifacts/local-feed, then prove AppsFlyer.Ma
 	for p in AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui; do $(DOTNET) pack src/$$p/$$p.csproj -c Release -o $(FEED); done
 	rm -rf artifacts/packproof && mkdir -p artifacts/packproof
 	echo '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="AppsFlyer.Maui" Version="$$(Version)" /></ItemGroup></Project>' > artifacts/packproof/PackProof.csproj
-	$(DOTNET) build artifacts/packproof --packages artifacts/packproof/packages -s $(FEED) -s https://api.nuget.org/v3/index.json
+	$(DOTNET) restore artifacts/packproof --packages artifacts/packproof/packages -s "$(CURDIR)/$(FEED)" -s https://api.nuget.org/v3/index.json && $(DOTNET) build artifacts/packproof --no-restore
 
 sample-android: ## Build AppsFlyerTestApp for Android (EMBED_ASSEMBLIES=true|false, default true)
 	$(DOTNET) build $(TESTAPP) -f net10.0-android -c $(CONFIGURATION) $(ANDROID_BUILD_PROPS)
@@ -155,51 +142,21 @@ smoke-ios: $(if $(SKIP_BUILD),,sample-ios) ios-sim ## Smoke test on iOS simulato
 		--stdout="$(CURDIR)/$$log" --stderr="$(CURDIR)/$$log" booted $(IOS_APP_ID) >/dev/null; \
 	$(SMOKE_WAIT)
 
-e2e-android: android-device ## E2E QA on Android (auto-skip rebuild if sources unchanged; FORCE_BUILD=1 / SKIP_BUILD=1)
-	@mkdir -p $(E2E_STAMP_DIR); \
-	E2E_BINDINGS=src/AppsFlyer.Maui.Bindings.Android; \
-	fp=$$({ $(E2E_FP); } | shasum | awk '{print $$1}'); \
-	stamp=$(E2E_STAMP_DIR)/android.fp; \
-	apk="$(E2E_QA_APK)"; \
-	need=1; \
-	if [ -n "$(SKIP_BUILD)" ]; then need=0; \
-	elif [ -n "$(FORCE_BUILD)" ]; then need=1; \
-	elif [ -f "$$apk" ] && [ -f "$$stamp" ] && [ "$$fp" = "$$(cat "$$stamp")" ]; then need=0; \
-	fi; \
-	if [ "$$need" = 1 ]; then \
-		echo "e2e-android: build (EMBED_ASSEMBLIES=$(EMBED_ASSEMBLIES); FORCE_BUILD=$(if $(FORCE_BUILD),1,0))"; \
-		$(DOTNET) build $(QA_APP) -f net10.0-android -c $(CONFIGURATION) $(ANDROID_BUILD_PROPS); \
-		echo "$$fp" > "$$stamp"; \
-	else \
-		echo "e2e-android: sources unchanged → skip build (FORCE_BUILD=1 to rebuild)"; \
-	fi
+e2e-android: android-device ## E2E QA on Android (SKIP_BUILD=1 skips build)
+	$(if $(SKIP_BUILD),,$(DOTNET) build $(QA_APP) -f net10.0-android -c $(CONFIGURATION) $(ANDROID_BUILD_PROPS))
 	@$(E2E_RUN) android
 
-e2e-ios: ios-sim ## E2E QA on iOS (auto-skip rebuild if sources unchanged; FORCE_BUILD=1 / SKIP_BUILD=1)
-	@mkdir -p $(E2E_STAMP_DIR); \
-	E2E_BINDINGS=src/AppsFlyer.Maui.Bindings.iOS; \
-	fp=$$({ $(E2E_FP); } | shasum | awk '{print $$1}'); \
-	stamp=$(E2E_STAMP_DIR)/ios.fp; \
-	app="$(E2E_QA_IOS_APP)"; \
-	need=1; \
-	if [ -n "$(SKIP_BUILD)" ]; then need=0; \
-	elif [ -n "$(FORCE_BUILD)" ]; then need=1; \
-	elif [ -d "$$app" ] && [ -f "$$stamp" ] && [ "$$fp" = "$$(cat "$$stamp")" ]; then need=0; \
-	fi; \
-	if [ "$$need" = 1 ]; then \
-		echo "e2e-ios: build (FORCE_BUILD=$(if $(FORCE_BUILD),1,0))"; \
-		$(DOTNET) build $(QA_APP) -f net10.0-ios26.0 -c $(CONFIGURATION); \
-		echo "$$fp" > "$$stamp"; \
-	else \
-		echo "e2e-ios: sources unchanged → skip build (FORCE_BUILD=1 to rebuild)"; \
-	fi
+e2e-ios: ios-sim ## E2E QA on iOS (SKIP_BUILD=1 skips build)
+	$(if $(SKIP_BUILD),,$(DOTNET) build $(QA_APP) -f net10.0-ios26.0 -c $(CONFIGURATION))
 	@$(E2E_RUN) ios
 
 e2e-all: e2e-android ## E2E on Android, then iOS (serial even with -j; both builds share obj/)
 	@$(MAKE) --no-print-directory e2e-ios
 
-update-schema: ## Pull the RPC schema into schema/ (the next build regenerates RpcMap; run make test after)
+update-schema: ## Pull the RPC schema into schema/, then regenerate RpcMap facades; run make test after
 	@bash tools/RpcCodegen/update-schema.sh
+	@$(DOTNET) run --project tools/RpcCodegen --configuration Release --no-launch-profile
+
 
 # ignore-compiler-diagnostics: multi-TFM + bindings confuse Roslynator's compile; make build already owns CS*.
 # ignored-diagnostics: CA perf / GeneratedRegex / lifecycle unused params / binding-obj namespace noise.

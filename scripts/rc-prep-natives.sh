@@ -3,13 +3,10 @@
 # Empty env vars mean "leave current pin alone".
 #
 # Env (all optional):
-#   ANDROID_SDK     af-android-sdk version
+#   ANDROID_SDK     af-android-sdk version (af-android-sdk-base is resolved from its Maven Central POM)
 #   ANDROID_BRIDGE  af-android-plugin-bridge version
 #   IOS_LIB         AppsFlyerLib release tag (AppsFlyerFramework)
 #   IOS_RPC         AppsFlyerRPC release tag (appsflyer-apple-rpc)
-#   ALLOW_UNVERIFIED_XCFRAMEWORKS  set to 1 to skip codesign/nm checks when the tools are missing
-#                     (default: fail closed; use only off-macOS for non-release runs)
-#   ANDROID_SDK_BASE  optional override; else resolved from the SDK POM on Maven Central
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -80,14 +77,10 @@ verify_ios_signature() {
 # If an RPC bump renames or drops it, the binding compiles but fails at runtime.
 verify_rpc_bridge_symbol() {
   local xcfw="$1" bin syms found=0
-  if ! command -v nm >/dev/null; then
-    if [[ "${ALLOW_UNVERIFIED_XCFRAMEWORKS:-}" == "1" ]]; then
-      echo "WARNING: nm not available; ALLOW_UNVERIFIED_XCFRAMEWORKS=1 set, skipping ${RPC_BRIDGE_SYMBOL} check" >&2
-      return 0
-    fi
-    echo "nm not available; cannot verify ${RPC_BRIDGE_SYMBOL} (set ALLOW_UNVERIFIED_XCFRAMEWORKS=1 to skip)" >&2
+  command -v nm >/dev/null || {
+    echo "nm not available; cannot verify ${RPC_BRIDGE_SYMBOL}" >&2
     exit 1
-  fi
+  }
   for bin in "$xcfw"/*/AppsFlyerRPC.framework/AppsFlyerRPC; do
     [[ -f "$bin" ]] || continue
     found=1
@@ -121,20 +114,16 @@ refresh_ios() {
   test -d "$FW/lib/AppsFlyerLib.xcframework"
   test -d "$FW/rpc-static/AppsFlyerRPC.xcframework"
 
-  if command -v codesign >/dev/null; then
-    verify_ios_signature "$FW/lib/AppsFlyerLib.xcframework"
-    verify_ios_signature "$FW/rpc-static/AppsFlyerRPC.xcframework"
-  elif [[ "${ALLOW_UNVERIFIED_XCFRAMEWORKS:-}" == "1" ]]; then
-    echo "WARNING: codesign not available; ALLOW_UNVERIFIED_XCFRAMEWORKS=1 set, skipping XCFramework signature verification" >&2
-  else
-    echo "codesign not available; cannot verify XCFramework signatures." >&2
-    echo "Run on macOS, or set ALLOW_UNVERIFIED_XCFRAMEWORKS=1 to skip verification (not for release builds)." >&2
+  command -v codesign >/dev/null || {
+    echo "codesign not available; cannot verify XCFramework signatures (run on macOS)." >&2
     exit 1
-  fi
+  }
+  verify_ios_signature "$FW/lib/AppsFlyerLib.xcframework"
+  verify_ios_signature "$FW/rpc-static/AppsFlyerRPC.xcframework"
 
   verify_rpc_bridge_symbol "$FW/rpc-static/AppsFlyerRPC.xcframework"
 
-  # Refresh the pin table + download commands in VERSIONS.md (awk: portable vs BSD/GNU sed).
+  # Refresh the pin table in VERSIONS.md (awk: portable vs BSD/GNU sed).
   awk -v lib="$lib_ver" -v rpc="$rpc_ver" '
     /^\| AppsFlyerLib \|/ {
       printf "| AppsFlyerLib | %s | https://github.com/AppsFlyerSDK/AppsFlyerFramework/releases/tag/%s |\n", lib, lib
@@ -143,12 +132,6 @@ refresh_ios() {
     /^\| AppsFlyerRPC \|/ {
       printf "| AppsFlyerRPC | %s | https://github.com/AppsFlyerSDK/appsflyer-apple-rpc/releases/tag/%s |\n", rpc, rpc
       next
-    }
-    /gh release download .* --repo AppsFlyerSDK\/AppsFlyerFramework/ {
-      sub(/gh release download [^ ]+/, "gh release download " lib)
-    }
-    /gh release download .* --repo AppsFlyerSDK\/appsflyer-apple-rpc/ {
-      sub(/gh release download [^ ]+/, "gh release download " rpc)
     }
     { print }
   ' "$VERSIONS_MD" > "${VERSIONS_MD}.tmp"
@@ -160,7 +143,6 @@ ANDROID_SDK="${ANDROID_SDK:-}"
 ANDROID_BRIDGE="${ANDROID_BRIDGE:-}"
 IOS_LIB="${IOS_LIB:-}"
 IOS_RPC="${IOS_RPC:-}"
-ANDROID_SDK_BASE="${ANDROID_SDK_BASE:-}"
 
 if [[ -n "$ANDROID_SDK" || -n "$ANDROID_BRIDGE" ]]; then
   [[ -n "$ANDROID_SDK" && -n "$ANDROID_BRIDGE" ]] || {
@@ -169,11 +151,9 @@ if [[ -n "$ANDROID_SDK" || -n "$ANDROID_BRIDGE" ]]; then
   }
   ver_ok "$ANDROID_SDK" || { echo "Bad ANDROID_SDK: $ANDROID_SDK" >&2; exit 1; }
   ver_ok "$ANDROID_BRIDGE" || { echo "Bad ANDROID_BRIDGE: $ANDROID_BRIDGE" >&2; exit 1; }
-  if [[ -z "$ANDROID_SDK_BASE" ]]; then
-    ANDROID_SDK_BASE="$(resolve_sdk_base "$ANDROID_SDK")"
-  fi
-  ver_ok "$ANDROID_SDK_BASE" || { echo "Bad ANDROID_SDK_BASE: $ANDROID_SDK_BASE" >&2; exit 1; }
-  bump_android "$ANDROID_SDK" "$ANDROID_BRIDGE" "$ANDROID_SDK_BASE"
+  sdk_base="$(resolve_sdk_base "$ANDROID_SDK")"
+  ver_ok "$sdk_base" || { echo "Bad resolved af-android-sdk-base: $sdk_base" >&2; exit 1; }
+  bump_android "$ANDROID_SDK" "$ANDROID_BRIDGE" "$sdk_base"
 fi
 
 if [[ -n "$IOS_LIB" || -n "$IOS_RPC" ]]; then

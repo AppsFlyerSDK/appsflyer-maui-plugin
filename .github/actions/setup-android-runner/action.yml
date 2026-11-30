@@ -1,0 +1,51 @@
+name: Setup Android emulator runner
+description: >-
+  Free disk space on ubuntu-latest, configure KVM udev permissions, install JDK 17 and .NET
+  with maui-android workload, and write the masked .env file for Android emulator jobs.
+
+inputs:
+  env_file:
+    description: Contents of .env (passed from secrets.ENV_FILE)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Free disk space
+      shell: bash
+      run: bash scripts/free-disk-linux.sh
+
+    # Without 0666 on /dev/kvm the emulator falls back to -accel off: ~9 min
+    # boots and flaky slirp networking.
+    - name: Enable KVM group perms
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+          | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        ls -l /dev/kvm
+
+    - name: Setup Java
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      env:
+        DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+      with:
+        global-json-file: global.json
+
+    # Linux can't install ios workloads; Android jobs pin -p:TargetFrameworks=net10.0-android.
+    - name: Install .NET workloads
+      shell: bash
+      run: dotnet workload install maui-android
+
+    - name: Write .env
+      shell: bash
+      env:
+        ENV_FILE: ${{ inputs.env_file }}
+      run: bash scripts/write-env.sh

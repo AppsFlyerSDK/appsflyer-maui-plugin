@@ -80,17 +80,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
-      - name: Verify checkout matches smoke-verified SHA
-        env:
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          ACTUAL="$(git rev-parse HEAD)"
-          if [[ "$ACTUAL" != "$EXPECTED_SHA" ]]; then
-            echo "::error::Branch head $ACTUAL is not the smoke-verified $EXPECTED_SHA; a commit landed after smoke. Re-run rc-smoke, then re-apply the label."
-            exit 1
-          fi
-
       - name: Compute production version
         id: compute-version
         run: |
