@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -16,9 +15,6 @@ internal sealed class RpcBridge
     private readonly IRpcTransport? _transport;
     private readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
     private int _nextId = -1;
-    private const int MaxLoggedEventNameLength = 64;
-    private const int MaxTrackedUnknownEvents = 32;
-    private readonly ConcurrentDictionary<string, byte> _unknownEventNames = new(StringComparer.Ordinal);
 
     // net10.0 / Windows / Mac Catalyst get no transport; calls fail in SendAsync.
     public RpcBridge()
@@ -199,7 +195,7 @@ internal sealed class RpcBridge
                     SessionReady?.Invoke(new SessionReadyEventArgs());
                     break;
                 default:
-                    LogUnknownEvent(eventName);
+                    Logger.LogWarning("AppsFlyer dropped unknown native event {EventName}", eventName);
                     break;
             }
         }
@@ -215,32 +211,8 @@ internal sealed class RpcBridge
         }
     }
 
-    // Newer native SDKs may add events this layer does not know; warn once per distinct name, then Debug.
-    private void LogUnknownEvent(string? eventName)
-    {
-        var name = eventName is { Length: > MaxLoggedEventNameLength }
-            ? eventName[..MaxLoggedEventNameLength]
-            : eventName;
-
-        if (name is not null && _unknownEventNames.Count < MaxTrackedUnknownEvents && _unknownEventNames.TryAdd(name, 0))
-            Logger.LogWarning("AppsFlyer dropped unknown native event {EventName} (logged once)", name);
-        else
-            Logger.LogDebug("AppsFlyer dropped unknown native event {EventName}", name);
-    }
-
-    public static string? ReadString(RpcEnvelope envelope)
-    {
-        var data = envelope.Result?.Data;
-        if (data is not { } el)
-            return null;
-
-        return el.ValueKind switch
-        {
-            JsonValueKind.String => el.GetString(),
-            JsonValueKind.Null or JsonValueKind.Undefined => null,
-            _ => el.ToString(),
-        };
-    }
+    public static string? ReadString(RpcEnvelope envelope) =>
+        envelope.Result?.Data is { } el ? RpcJson.AsString(el) : null;
 
     public static bool ReadBool(RpcEnvelope envelope) =>
         envelope.Result?.Data is { ValueKind: JsonValueKind.True or JsonValueKind.False } el
@@ -273,13 +245,8 @@ internal sealed class RpcBridge
     {
         if (result.Error.ValueKind == JsonValueKind.Object &&
             result.Error.TryGetProperty("code", out var codeElement) &&
+            codeElement.ValueKind == JsonValueKind.Number &&
             codeElement.TryGetInt32(out var code))
-        {
-            return code;
-        }
-
-        if (result.ErrorCode.ValueKind == JsonValueKind.Number &&
-            result.ErrorCode.TryGetInt32(out code))
         {
             return code;
         }

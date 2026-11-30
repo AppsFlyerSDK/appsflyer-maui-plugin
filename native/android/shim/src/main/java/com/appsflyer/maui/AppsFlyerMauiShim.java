@@ -8,8 +8,6 @@ import com.appsflyer.pluginbridge.model.RpcErrorCodes;
 import com.appsflyer.pluginbridge.model.RpcResponse;
 import com.appsflyer.pluginbridge.parser.JsonRpcRequestParser;
 
-import java.util.Objects;
-
 import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
 import kotlin.jvm.functions.Function1;
@@ -19,10 +17,6 @@ import kotlin.jvm.functions.Function1;
  * C# owns threading; this class stays synchronous on the caller thread.
  */
 public final class AppsFlyerMauiShim {
-
-    public interface JsonCallback {
-        void onResult(String jsonEnvelope);
-    }
 
     public interface EventListener {
         void onEvent(String eventJson);
@@ -49,26 +43,21 @@ public final class AppsFlyerMauiShim {
         this.eventListener = listener;
     }
 
-    public void executeJson(String request, JsonCallback callback) {
-        Objects.requireNonNull(callback, "callback");
-        String envelope;
+    public String executeJson(String request) {
         try {
             AppsFlyerRpcHandler rpc = ensureHandler();
             if (rpc == null) {
-                envelope = RpcEnvelope.protocolError(
+                return RpcEnvelope.protocolError(
                         RpcErrorCodes.SDK_NOT_INITIALIZED,
                         "ContextProvider is not set");
-            } else {
-                RpcResponse response = rpc.execute(request != null ? request : "");
-                envelope = RpcEnvelope.from(response);
             }
+            RpcResponse response = rpc.execute(request != null ? request : "");
+            return RpcEnvelope.from(response);
         } catch (Exception e) {
-            envelope = RpcEnvelope.protocolError(
+            return RpcEnvelope.protocolError(
                     RpcErrorCodes.INTERNAL_ERROR,
                     e.getMessage() != null ? e.getMessage() : "Unexpected native RPC failure");
         }
-        // Outside the try: a throwing callback must not be invoked a second time.
-        callback.onResult(envelope);
     }
 
     private AppsFlyerRpcHandler ensureHandler() {

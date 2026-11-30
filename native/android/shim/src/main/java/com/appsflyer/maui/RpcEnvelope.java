@@ -65,14 +65,14 @@ final class RpcEnvelope {
 
     static String sdkError(int code, String message) {
         try {
+            JSONObject error = new JSONObject();
+            error.put("code", code);
+            if (message != null && !message.isEmpty()) {
+                error.put("message", message);
+            }
             JSONObject result = new JSONObject();
             result.put("success", false);
-            if (message != null && !message.isEmpty()) {
-                result.put("message", message);
-                result.put("error", message);
-            }
-            result.put("errorType", "sdk_error");
-            result.put("errorCode", code);
+            result.put("error", error);
             JSONObject envelope = new JSONObject();
             envelope.put("result", result);
             return envelope.toString();

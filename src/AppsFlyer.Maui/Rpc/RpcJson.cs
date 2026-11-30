@@ -55,6 +55,14 @@ internal static class RpcJson
         _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture)),
     };
 
+    /// <summary>String representation of a JSON value; null for null or undefined.</summary>
+    public static string? AsString(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        _ => value.ToString(),
+    };
+
     /// <summary>Cloned properties of <paramref name="element"/>; empty when it isn't an object.</summary>
     public static Dictionary<string, JsonElement> ToDictionary(JsonElement element)
     {

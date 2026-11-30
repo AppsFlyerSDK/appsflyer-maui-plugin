@@ -7,32 +7,14 @@ import com.appsflyer.pluginbridge.model.RpcErrorCodes;
 import org.json.JSONObject;
 import org.junit.Test;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class AppsFlyerMauiShimTest {
 
     private static final String SDK_VERSION_REQUEST = "{\"id\":\"maui-5\",\"method\":\"getSdkVersion\",\"params\":{}}";
     private static final String UID_REQUEST = "{\"id\":\"maui-6\",\"method\":\"getAppsFlyerUID\",\"params\":{}}";
-
-    private static final class RecordingCallback implements AppsFlyerMauiShim.JsonCallback {
-        final List<String> results = new ArrayList<>();
-
-        @Override
-        public void onResult(String jsonEnvelope) {
-            results.add(jsonEnvelope);
-        }
-
-        JSONObject single() throws Exception {
-            assertEquals("callback must be invoked exactly once", 1, results.size());
-            return new JSONObject(results.get(0));
-        }
-    }
 
     private static AppsFlyerMauiShim.ContextProvider throwingProvider(String message) {
         return () -> {
@@ -41,9 +23,7 @@ public class AppsFlyerMauiShimTest {
     }
 
     private static JSONObject execute(AppsFlyerMauiShim shim, String request) throws Exception {
-        RecordingCallback callback = new RecordingCallback();
-        shim.executeJson(request, callback);
-        return callback.single();
+        return new JSONObject(shim.executeJson(request));
     }
 
     @Test
@@ -90,39 +70,6 @@ public class AppsFlyerMauiShimTest {
         JSONObject cleared = execute(shim, SDK_VERSION_REQUEST).getJSONObject("error");
         assertEquals(RpcErrorCodes.SDK_NOT_INITIALIZED, cleared.getInt("code"));
         assertEquals("ContextProvider is not set", cleared.getString("message"));
-    }
-
-    @Test
-    public void nullCallbackThrowsBeforeInvokingContextProvider() {
-        boolean[] invoked = {false};
-        AppsFlyerMauiShim shim = new AppsFlyerMauiShim();
-        shim.setContextProvider(() -> {
-            invoked[0] = true;
-            return new ContextWrapper(null);
-        });
-
-        NullPointerException error = assertThrows(
-                NullPointerException.class,
-                () -> shim.executeJson(UID_REQUEST, null));
-        assertEquals("callback", error.getMessage());
-
-        assertFalse("ContextProvider must not be invoked when callback is null", invoked[0]);
-    }
-
-    @Test
-    public void throwingCallbackIsInvokedOnceAndExceptionPropagates() {
-        List<String> results = new ArrayList<>();
-        AppsFlyerMauiShim.JsonCallback callback = jsonEnvelope -> {
-            results.add(jsonEnvelope);
-            throw new IllegalStateException("callback failed");
-        };
-
-        IllegalStateException error = assertThrows(
-                IllegalStateException.class,
-                () -> new AppsFlyerMauiShim().executeJson(SDK_VERSION_REQUEST, callback));
-        assertEquals("callback failed", error.getMessage());
-
-        assertEquals("callback must not be re-invoked after it throws", 1, results.size());
     }
 
     @Test
