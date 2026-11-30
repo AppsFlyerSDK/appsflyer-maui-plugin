@@ -95,6 +95,18 @@ expect FAIL "suppressed: native preparing data leak" "$(validate_check "$tmp" "$
 printf '%s\n' 'AppsFlyerLib: sendTrackingWithEvent: af_qa_suppressed' > "$tmp"
 expect FAIL "suppressed: sendTrackingWithEvent leak" "$(validate_check "$tmp" "$sup_check")"
 
+# 7b. suppressed_event_control: Android native stop log; iOS QA suppressed: line (Sdk code 11 path).
+ctl_check=$(jq -c '[.phases[].checks[] | select(.id=="suppressed_event_control")][0]' "$plan")
+[[ -n "$ctl_check" && "$ctl_check" != "null" ]] || { echo "FAIL: suppressed_event_control not found in plan"; exit 1; }
+PLATFORM=android
+printf '%s\n' 'AppsFlyer_7.0.4: AppsFlyer SDK is stopped: the request was not sent to the server' > "$tmp"
+expect PASS "control android native stop log" "$(validate_check "$tmp" "$ctl_check")"
+PLATFORM=ios
+printf '%s\n' '[AF_QA][logEvent(af_qa_suppressed)] error: code=11 msg=logEvent completed with error' > "$tmp"
+expect FAIL "control ios must not PASS on Error path (code 11 without suppressed:)" "$(validate_check "$tmp" "$ctl_check")"
+printf '%s\n' '[AF_QA][logEvent(af_qa_suppressed)] suppressed: code=11 msg=logEvent completed with error' > "$tmp"
+expect PASS "control ios suppressed: line" "$(validate_check "$tmp" "$ctl_check")"
+
 # 8. Evidence must not carry device/customer identifiers.
 printf '%s\n' 'preparing data: {"advertiserId":"38400000-8cf0-11bd-b23e-10b96e40000d","oaid":"OAID123456","android_id":"a1b2c3d4e5f6","customer_user_id":"cust_998877"}' > "$tmp"
 PLATFORM=android

@@ -254,7 +254,6 @@
       "scenario_ref": "E2E-004",
       "description": "Verifies the custom logEvent with multi-type parameters (string, number, nested map) fired by the QA app's auto-run after cold launch. Covers E2E-004.",
       "requires_fresh_install": false,
-      "wait_after_trigger_sec": 5,
       "checks": [
         {
           "id": "custom_event_logged",
@@ -313,7 +312,6 @@
       "description": "Sets customer user id, currency code, and additional data before start. Verifies readback and propagation into a post-start event payload. Covers E2E-005.",
       "requires_fresh_install": true,
       "wait_after_launch_sec": 240,
-      "wait_after_trigger_sec": 5,
       "checks": [
         {
           "id": "set_customer_user_id_logged",
@@ -386,7 +384,6 @@
       "scenario_ref": "E2E-006",
       "description": "Auto-run dispatches stop(true), an event that must be suppressed, then stop(false), and an event that must succeed. Verifies the privacy kill switch. Covers E2E-006.",
       "requires_fresh_install": false,
-      "wait_after_trigger_sec": 5,
       "checks": [
         {
           "id": "stop_true_logged",
@@ -415,13 +412,13 @@
         },
         {
           "id": "suppressed_event_control",
-          "description": "Positive control for suppressed_event_no_http (Android: native log proves the stopped SDK dropped the request; iOS: no native signal, so this always WARNs as unverified; fail_action is warn because it cannot be set per platform)",
+          "description": "Positive control for suppressed_event_no_http (Android: native log proves the stopped SDK dropped the request; iOS: bridge logs suppressed: when logEvent returns Sdk code 11 / stop-tracking while stopped)",
           "type": "regex_match",
           "pattern": {
             "android": "AppsFlyer SDK is stopped: the request was not sent to the server",
-            "ios": "iOS native stop-tracking not logged; event suppression unverified"
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_suppressed\\)\\] suppressed:"
           },
-          "fail_action": "warn"
+          "fail_action": "fail"
         },
         {
           "id": "resumed_event_http_200",
