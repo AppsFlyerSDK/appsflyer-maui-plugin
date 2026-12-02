@@ -66,17 +66,16 @@ The shim pins the bridge and SDK as `api` dependencies. The binding csproj pins 
 
 ### Keep the NuGet pins aligned
 
-The binding pulls Kotlin and Play Integrity from Microsoft NuGets instead of Maven AARs: `Xamarin.Kotlin.StdLib 2.4.0.1`, `Xamarin.Google.Android.Play.Integrity 1.6.0.4`, and `Xamarin.AndroidX.Annotation 1.10.0.1`. `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` also pins AndroidX for the android TFM to line up with `Microsoft.Maui.Core 10.0.110`: `Xamarin.AndroidX.Fragment.Ktx 1.9.0`, `Xamarin.AndroidX.Lifecycle.LiveData 2.11.0.1`, `Xamarin.AndroidX.Lifecycle.Process 2.11.0.1`, and `Xamarin.AndroidX.Collection.Ktx 1.6.0.1`. If a new SDK drags in newer AndroidX packages and restore fails with NU1107, or R8 reports duplicate classes such as `FragmentKt`, bump these pins in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj`.
+The binding pulls Kotlin and Play Integrity from Microsoft NuGets instead of Maven AARs: `Xamarin.Kotlin.StdLib 2.4.0.1`, `Xamarin.Google.Android.Play.Integrity 1.6.0.4`, and `Xamarin.AndroidX.Annotation 1.10.0.1`. `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj` sets the `Microsoft.Maui.Core` floor to `10.0.0` and pins AndroidX for the android TFM to align with MAUI `10.0.110`: `Xamarin.AndroidX.Fragment.Ktx 1.9.0`, `Xamarin.AndroidX.Lifecycle.LiveData 2.11.0.1`, `Xamarin.AndroidX.Lifecycle.Process 2.11.0.1`, and `Xamarin.AndroidX.Collection.Ktx 1.6.0.1`. If a new SDK drags in newer AndroidX packages and restore fails with NU1107, or R8 reports duplicate classes such as `FragmentKt`, bump these pins in `src/AppsFlyer.Maui/AppsFlyer.Maui.csproj`.
 
 Min API level is 23 in every layer: the shim (`minSdk` in `native/android/shim/build.gradle.kts`), the Android binding, `AppsFlyer.Maui`, and the samples (`SupportedOSPlatformVersion`). `androidx.tracing` in the SDK graph declares minSdk 23, so a lower floor conflicts with the SDK graph. When you change one layer, change all of them.
 
 ## Update the iOS native SDK
 
-The two static XCFrameworks are committed under `native/ios/frameworks/`, so `dotnet pack` ships them without a fetch step. `native/ios/VERSIONS.md` pins AppsFlyerLib and AppsFlyerRPC (`rg -n "AppsFlyerLib|AppsFlyerRPC" native/ios/VERSIONS.md`) and holds the refresh commands. The `rc-release.yml` workflow no longer takes `ios_*` inputs, so change the iOS pins by hand and commit the refreshed XCFrameworks. For an RC, you can still pass the Android pin inputs; `RC-PREP` runs `scripts/rc-prep-natives.sh` on the release branch.
+The two static XCFrameworks are committed under `native/ios/frameworks/`, so `dotnet pack` ships them without a fetch step. `native/ios/VERSIONS.md` pins AppsFlyerLib and AppsFlyerRPC (`rg -n "AppsFlyerLib|AppsFlyerRPC" native/ios/VERSIONS.md`) and documents the refresh command. The `rc-release.yml` workflow no longer takes `ios_*` inputs, so refresh the iOS pins on macOS and commit the updated XCFrameworks. For an RC, you can still pass the Android pin inputs; `RC-PREP` runs `scripts/rc-prep-natives.sh` on the release branch.
 
-1. Change the tags in the refresh commands in `native/ios/VERSIONS.md`, then run them (or let `scripts/rc-prep-natives.sh` do it). They download the static zips only (skip the Dynamic and Strict variants) into the gitignored `_zips/` folder and replace both XCFramework trees.
-2. Update the version table in `native/ios/VERSIONS.md` (the prep script does this too).
-3. Check the bridge header. The iOS binding binds one class, `AppsFlyerRPCBridge`, with `shared`, `executeJson:completion:`, and `setEventHandler:`, under the Swift runtime name `_TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. Compare it with the new header:
+1. Run `IOS_LIB=<tag> IOS_RPC=<tag> bash scripts/rc-prep-natives.sh` on macOS. It downloads the static zips only (skipping the Dynamic and Strict variants) into the gitignored `_zips/` folder, replaces both XCFramework trees, verifies their Apple code signatures and the `AppsFlyerRPCBridge` symbol, and updates `native/ios/VERSIONS.md`.
+2. Check the bridge header. The iOS binding binds one class, `AppsFlyerRPCBridge`, with `shared`, `executeJson:completion:`, and `setEventHandler:`, under the Swift runtime name `_TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. Compare it with the new header:
 
    ```bash
    rg -n "AppsFlyerRPCBridge|executeJson|setEventHandler" \
@@ -84,7 +83,7 @@ The two static XCFrameworks are committed under `native/ios/frameworks/`, so `do
    ```
 
    If anything moved, update `src/AppsFlyer.Maui.Bindings.iOS/ApiDefinition.cs`. If the mangled class name changes, also update the `-u _OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge` link flag in `src/AppsFlyer.Maui.Bindings.iOS/AppsFlyer.Maui.Bindings.iOS.csproj`. New schema methods never need binding changes, because every call goes through `executeJson`.
-4. Run `make smoke-ios`. It builds the sample, boots the first available iPhone simulator if none is booted, and checks the same steps as on Android. `make run-ios` launches the app for a manual look.
+3. Run `make smoke-ios`. It builds the sample, boots the first available iPhone simulator if none is booted, and checks the same steps as on Android. `make run-ios` launches the app for a manual look.
 
 Keep the iOS minimum at 15.0. `SupportedOSPlatformVersion` is 15.0 in the iOS binding, `AppsFlyer.Maui`, and the sample. AppsFlyerRPC uses Swift actors, and on iOS 13 the weak-linked `libswift_Concurrency` crashed with SIGSEGV. Native linking settings (`Kind=Static`, `ForceLoad=True`, `SmartLink=False`, `IsCxx=true`, `-ObjC`) live on the `NativeReference` items in the iOS binding csproj. The build writes them into the manifest inside `AppsFlyer.Maui.Bindings.iOS.resources.zip`, so NuGet consumers link the same way. To check after a change, `dotnet pack` the binding and run `unzip -p` on the nupkg's `.resources.zip`, then on its `manifest`.
 
@@ -92,7 +91,7 @@ Keep the iOS minimum at 15.0. `SupportedOSPlatformVersion` is 15.0 in the iOS bi
 
 ### Pull and regenerate
 
-`make update-schema` runs `tools/RpcCodegen/update-schema.sh`, which downloads the schema from the private repo `appsflyerrnd/appsflyer-plugins-rpc-schema` through `gh api` (`gh auth login`, or `GH_TOKEN` / `GITHUB_TOKEN` in `.env` or your shell). It writes `schema/appsflyer-plugins-rpc-schema.json` only; it does not run the generator. After it finishes, run `dotnet run --project tools/RpcCodegen`, commit the changed `Generated/*.g.cs` files, then run `make test`. Set `SCHEMA_REF` (default `main`) to a tag or commit when you want a reproducible pull, because `main` moves.
+`make update-schema` runs `tools/RpcCodegen/update-schema.sh` and `dotnet run --project tools/RpcCodegen`, downloading the schema from the private repo `appsflyerrnd/appsflyer-plugins-rpc-schema` through `gh api` (`gh auth login`, or `GH_TOKEN` / `GITHUB_TOKEN` in `.env` or your shell) and regenerating `Generated/*.g.cs`. Invoking `tools/RpcCodegen/update-schema.sh` directly writes only `schema/appsflyer-plugins-rpc-schema.json` without running the generator. After `make update-schema` finishes, commit the schema and changed `Generated/*.g.cs` files, then run `make test`. Set `SCHEMA_REF` (default `main`) to a tag or commit when you want a reproducible pull, because `main` moves.
 
 You don't need the script to regenerate. Edit `schema/appsflyer-plugins-rpc-schema.json` and run `dotnet run --project tools/RpcCodegen` yourself. Builds never run the generator, so a stale `Generated/` shows up as a failing `OutputMatchesCommittedGeneratedFilesByteForByte` test, not a build error.
 
@@ -245,6 +244,6 @@ At runtime `Init` calls `setPluginInfo` with `plugin = "xamarin"` and `pluginVer
 - **`NotExposed` in `tools/RpcCodegen/Program.cs` is the single source for intentional gaps.** Codegen and `RpcCodegenTests` share `Program.NotExposed` directly.
 - **The Android RPC queue must stay FIFO.** `AndroidRpcTransport` offloads blocking shim `executeJson` calls onto the thread pool via `Task.Run`, while `AndroidRpcExecutor` (`SemaphoreSlim(1,1)`) serializes one call at a time so `setPluginInfo` reaches native before `init` during `Init`. `AndroidRpcExecutorTests` guards serial gating and completion order; don't add parallelism.
 - **Warnings are errors.** `Directory.Build.props` sets `TreatWarningsAsErrors`, so a codegen change that emits a warning fails the build.
-- **PR CI covers `net10.0` only.** `.github/workflows/ci.yml` runs `make ci-lint`, `make ci-build`, and `make ci-test` on Ubuntu without Android or iOS workloads. Run `make build`, `make test` (which includes the Android shim JVM tests), `make smoke-android`, and `make smoke-ios` locally before you merge.
+- **PR CI skips Android and iOS .NET workloads.** `.github/workflows/ci.yml` runs `make ci-lint`, `make ci-build`, `make ci-test`, the Android shim JVM tests (`shim-test`), and `scripts/test-*.sh` on Ubuntu without mobile workloads. Run `make build`, `make test`, `make smoke-android`, and `make smoke-ios` locally before you merge.
 - **Repacking the same version.** `make pack` cleans `artifacts/local-feed` and restores into an isolated `artifacts/packproof/packages` folder. If you test a repacked version in another project without `--packages`, NuGet caches by ID and version in `~/.nuget/packages`, so delete `~/.nuget/packages/appsflyer.maui/<version>` (and the two binding folders) first.
 - **Firebase coexistence is unvalidated.** Apps using Firebase or other Play Services can hit Kotlin or Integrity conflicts. Validate a Firebase sample before GA.

@@ -19,7 +19,7 @@ Scope: this manual covers the RC pipeline through the production publish workflo
 
 - Write access to the plugin repo on GitHub.
 - Repo secrets set. Ask an admin if one is missing.
-- The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). You can leave them as-is, or pass the optional native inputs in step 1 so `RC-PREP` bumps Android Maven pins and refreshes the committed iOS XCFrameworks on the release branch.
+- The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). You can leave them as-is, or pass the optional workflow inputs in step 1 so `RC-PREP` bumps Android Maven pins only. Refresh committed iOS XCFrameworks locally on macOS before dispatching (see [iOS framework verification](#ios-framework-verification)).
 
 ### Secrets
 
@@ -80,15 +80,15 @@ The upstream script doesn't have these behaviors. A refresh from tooling drops t
 `.af-e2e/test-plan.json` uses two fields the shared tooling schema doesn't define.
 
 - **Platform-keyed `pattern`.** `"pattern"` can be a string or an object keyed by platform, for example `{ "android": "preparing data:.*af_qa_identity_check", "ios": "[AF_QA][logEvent] name=af_qa_identity_check" }`. Give every check a key for every platform the plan runs on. A missing or misspelled platform key resolves to an empty pattern, which `validate_check` treats as a failure.
-- **`absent.regex`.** `absent` checks match as literal strings by default, because patterns such as `[AF_QA][logEvent] error:` contain brackets. Set `"regex": true` to match as an extended regex (`grep -E`). `suppressed_event_no_http` uses it for its alternation.
+- **`absent.regex`.** `absent` checks match as literal strings by default, because patterns such as `[AF_QA][logEvent] error:` contain brackets. Set `"regex": true` to match as an extended regex (`grep -E`). `suppressed_event_no_http` uses `"regex": true` for its `.*` wildcard pattern.
 
-Read the iOS `user_id_in_payload` and `additional_data_in_payload` checks as an echo of the QA app's own log line, not proof that the SDK received the value. Android reads the native `preparing data:` payload.
+On iOS, `user_id_in_payload` and `additional_data_in_payload` use unmatchable sentinel patterns and intentionally `WARN` as unverified because AppsFlyerLib 7.x doesn't log request bodies. On Android, both checks read the native `preparing data:` payload and fail on a miss via per-platform `fail_action`.
 
 #### iOS framework verification
 
 `rc-release.yml` has no iOS version inputs. You refresh the iOS XCFrameworks locally on macOS with `scripts/rc-prep-natives.sh` (set `IOS_LIB` and `IOS_RPC`), commit the result to the base branch, then dispatch the workflow. The script verifies the refreshed XCFrameworks before it updates [`VERSIONS.md`](../native/ios/VERSIONS.md):
 
-- `codesign --verify --strict` on both XCFrameworks, then `TeamIdentifier=6UQAD4B3U2` (`AF_TEAM_ID` at the top of the script).
+- `codesign --verify --strict -R "=anchor apple generic ..."` on both XCFrameworks, then `TeamIdentifier=6UQAD4B3U2` (`AF_TEAM_ID` at the top of the script).
 - `nm -gU` on every `AppsFlyerRPC` slice for the `AppsFlyerRPCBridge` class symbol that the iOS binding force-links with `-u`. If an RPC bump renames the class or module, prep fails here instead of at consumer link time.
 
 `codesign` exists only on macOS, and `RC-PREP` runs on `ubuntu-latest`, so the workflow can't refresh iOS natives. The script still fails closed with `codesign not available` when the tool is missing. To ship new iOS natives in an RC:
@@ -117,7 +117,7 @@ These checks fail a run on purpose. Each has one remedy.
 | Production dispatch from `main` only | `release.yml`, validate job | `Production publish must be dispatched from main` | A manual `workflow_dispatch` with `dry_run=false` ran from another ref. Re-dispatch with **Use workflow from** set to `main`, or set `dry_run=true` to test from a branch. The merge-triggered run is unaffected. |
 | Post-tag integrity | `rc-smoke.yml`, before the registry poll | `Files changed after RC tag <version> was cut` | Only `CHANGELOG.md` and `README.md` may change between the RC tag and the smoke-verified commit. Any other file means the published RC isn't what's on the branch. Revert the change, or ship the fix as `rc.N+1`. Dry runs exit before this check. |
 | RC tag present | `rc-smoke.yml`, same step | `RC tag <version> not found; cannot verify post-tag changes` | The tag anchors the check above, so a missing tag fails the run. Check that the tag name matches the RC version exactly. If the tag was deleted, ship `rc.N+1`. |
-| Smoke-verified SHA | `rc-promote.yml`, push | Rejected push (`--force-with-lease`) | `RC-PROMOTE` checks out the PR head SHA and pushes the version-strip commit with `--force-with-lease` against that SHA. A commit that lands after `rc-smoke/nuget.org` passed causes the push to be rejected. Run `rc-smoke.yml` again for the new tip, then reapply the promote label. |
+| Smoke-verified SHA | `rc-promote.yml`, push | Rejected push (`--force-with-lease`) | `RC-PROMOTE` checks out the PR head SHA and pushes the version-strip commit with `--force-with-lease` against that SHA, which rejects concurrent pushes that land after `head.sha` was captured. For doc-only commits (`CHANGELOG.md` or `README.md`), rerun `rc-smoke.yml` on the new tip and reapply the promote label. For code commits, `rc-smoke.yml` fails the post-tag integrity check; revert the commit or ship `rc.N+1`. |
 
 Job names inside each file can differ from the stage IDs. The table is the mapping; the `rc-release` skill at [`.cursor/skills/rc-release/SKILL.md`](../.cursor/skills/rc-release/SKILL.md) keeps the same map for agents.
 
@@ -130,7 +130,7 @@ Job names inside each file can differ from the stage IDs. The table is the mappi
    | Input | Example | Notes |
    | --- | --- | --- |
    | `version` | `7.0.4-rc.1` | Must match `^\d+\.\d+\.\d+-rc\.\d+$`. |
-   | `dry_run` | `true` (default) | `true`: cut branch, run E2E, pack, open PR, create prerelease tag; skip NuGet push. `false`: also push the three packages to nuget.org. |
+   | `dry_run` | `true` (default) | `true`: cut branch, run E2E, pack, open PR; skip NuGet push and `create-prerelease` (no prerelease tag created). `false`: also push the three packages to nuget.org and create the prerelease tag. |
    | `android_sdk_version` | `7.0.4` | Optional. With `android_bridge_version`, bumps `native/android/shim/build.gradle.kts` and the Android binding csproj (`af-android-sdk-base` is resolved from the SDK POM on Maven Central). Empty = keep current. |
    | `android_bridge_version` | `7.0.13` | Optional. Required when `android_sdk_version` is set. |
 4. Click **Run workflow**.
@@ -191,8 +191,8 @@ By default the validate job fails if the tag already exists or `AppsFlyer.Maui <
 A dry run exercises the pipeline without touching NuGet.
 
 1. Run step 1 with `dry_run=true` and a scratch version such as `99.99.99-rc.1`.
-2. Confirm E2E runs, the publish job skips the NuGet push, the PR opens, and `rc-smoke/nuget.org` posts `skipped`.
-3. Clean up. Delete the release branch, any prerelease tag, and the scratch PR.
+2. Confirm E2E runs, the publish job skips the NuGet push, `create-prerelease` is skipped (no prerelease tag created), the PR opens, and `rc-smoke/nuget.org` posts `skipped`.
+3. Clean up. Delete the release branch and the scratch PR.
 
 `dry_run=true` flows through the whole pipeline: no publish, smoke exits early with `skipped`, and `RC-PROMOTE` has nothing valid to promote.
 

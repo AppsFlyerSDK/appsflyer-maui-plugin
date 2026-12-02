@@ -23,8 +23,8 @@ IOS_LIB=<tag> IOS_RPC=<tag> bash scripts/rc-prep-natives.sh
 
 ## Verification (`scripts/rc-prep-natives.sh`)
 
-- **Team ID:** both XCFrameworks must be signed by AppsFlyer's Apple team `6UQAD4B3U2` (`codesign --verify --strict`, then `TeamIdentifier=` match). The script keeps this value in `AF_TEAM_ID`; change it in one place if AppsFlyer rotates teams.
-- **Symbol coupling:** the iOS binding registers the Swift class `_TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. After each refresh the script runs `nm -gU` on every slice of `AppsFlyerRPC.xcframework` and requires `_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. If an RPC bump renames the class or module, the script fails; update the binding's `[Register]` / ApiDefinition name and `RPC_BRIDGE_SYMBOL` in the script together.
+- **Team ID:** both XCFrameworks must be signed by AppsFlyer's Apple team `6UQAD4B3U2` (`codesign --verify --strict -R` with the Apple Root CA anchor `=anchor apple generic`, then a `TeamIdentifier=` match). The script keeps this value in `AF_TEAM_ID`; change it in one place if AppsFlyer rotates teams.
+- **Symbol coupling:** the iOS binding binds the Swift class `_TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. After each refresh the script runs `nm -gU` on every slice of `AppsFlyerRPC.xcframework` and requires `_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge`. If an RPC bump renames the class or module, the script fails; update all three places together: `ApiDefinition.cs` (`[BaseType(..., Name = ...)]`), the `-u` linker flag in `src/AppsFlyer.Maui.Bindings.iOS/AppsFlyer.Maui.Bindings.iOS.csproj`, and `RPC_BRIDGE_SYMBOL` in `scripts/rc-prep-natives.sh`.
 - **Optional SHA pins:** the script doesn't pin zip checksums. To add them, record `shasum -a 256` of each downloaded zip next to the version in the table above and compare in `refresh_ios` before unzipping.
 
 ## Asset notes
