@@ -4,10 +4,11 @@
 # run_phase_command, anchored payload_check, count_matches 0\n0 fix, bash 3.2 empty-array, fail warn,
 # ios_approve_url_scheme (kills iOS 17/18 "Open in <App>?" on simctl openurl).
 # Other local additions (not in the pinned tooling): redact_secrets (fail-closed log/report redaction),
-# scrub_ids (device/customer id scrub in check evidence), per-platform pattern objects
-# ({"android": ..., "ios": ...}) with empty/missing pattern failing closed in validate_check,
-# literal-by-default `absent` with opt-in "regex": true, and the iOS launch-time log window
-# (IOS_LAUNCH_START) plus PID-filtered collection (IOS_LAST_PID, live ios_get_pid refresh).
+# scrub_ids / scrub_ids_file (device/customer id scrub in check evidence and fail-closed on phase log
+# files after validation), per-platform pattern and fail_action objects ({"android": ..., "ios": ...})
+# with empty/missing pattern failing closed in validate_check, literal-by-default `absent` with opt-in
+# "regex": true, and the iOS launch-time log window (IOS_LAUNCH_START) plus PID-filtered collection
+# (IOS_LAST_PID, live ios_get_pid refresh).
 #
 # af-scenario-runner.sh — Unified AppsFlyer plugin scenario runner
 #
@@ -189,16 +190,32 @@ _redact_sed() { # <file> <tmp> <sed -E expr>
 }
 
 redact_secrets() {
-  local file="$1" tmp secret esc
+  local file="$1" tmp secret esc dq='"' sq="'"
   [[ -f "$file" ]] || return 0
   tmp="${file}.redact.$$"
   local secrets=("${AF_DEV_KEY:-}" "${DEV_KEY:-}")
   if [[ -f .env ]]; then
     while IFS= read -r secret; do
-      secret="${secret#*=}"; secret="${secret%$'\r'}"
-      secret="${secret%\"}"; secret="${secret#\"}"; secret="${secret%\'}"; secret="${secret#\'}"
+      secret="${secret#*=}"
+      secret="${secret%$'\r'}"
+      while [[ "$secret" == [[:blank:]]* ]]; do secret="${secret#?}"; done
+      case "$secret" in
+        "$dq"*)
+          secret="${secret#$dq}"
+          secret="${secret%%$dq*}"
+          ;;
+        "$sq"*)
+          secret="${secret#$sq}"
+          secret="${secret%%$sq*}"
+          ;;
+        *)
+          secret="${secret%%#*}"
+          ;;
+      esac
+      while [[ "$secret" == [[:blank:]]* ]]; do secret="${secret#?}"; done
+      while [[ "$secret" == *[[:blank:]] ]]; do secret="${secret%?}"; done
       secrets+=("$secret")
-    done < <(grep -E '^(export )?(AF_DEV_KEY|DEV_KEY)=' .env 2>/dev/null || true)
+    done < <(grep -E '^[[:blank:]]*(export[[:blank:]]+)?(AF_DEV_KEY|DEV_KEY)[[:blank:]]*=' .env 2>/dev/null || true)
   fi
 
   local ok=true
@@ -222,6 +239,21 @@ redact_secrets() {
 # customer user id) so PASS/FAIL evidence in the report never carries them.
 scrub_ids() {
   sed -E 's/(gaid|GAID|oaid|OAID|android_id|androidId|advertiserId|advertising_?[iI]d|idfa|IDFA|idfv|IDFV|customer_user_id|customerUserId|appUserId|imei|IMEI)([\\":= ]+)[^\\",} ]+/\1\2<id>/g'
+}
+
+# scrub_ids_file <file>: rewrites the file in place via scrub_ids. Fails CLOSED like redact_secrets:
+# if sed/mv fails, the file is replaced with a marker and the return is non-zero.
+scrub_ids_file() {
+  local file="$1" tmp ok=true
+  [[ -f "$file" ]] || return 0
+  tmp="${file}.scrub.$$"
+  scrub_ids < "$file" > "$tmp" && mv "$tmp" "$file" || ok=false
+  rm -f "$tmp"
+  if ! $ok; then
+    printf '[ID SCRUB FAILED: content withheld]\n' > "$file"
+    log_fail "scrub_ids_file failed for $file; content withheld"
+    return 1
+  fi
 }
 
 # ─── Platform helpers ────────────────────────────────────────────────────────
@@ -651,7 +683,8 @@ validate_check() {
   check_id=$(echo "$check_json" | jq -r '.id')
   check_type=$(echo "$check_json" | jq -r '.type')
   description=$(echo "$check_json" | jq -r '.description')
-  fail_action=$(echo "$check_json" | jq -r '.fail_action // "fail"')
+  local fail_action_jq='if (.fail_action | type) == "object" then (.fail_action[$p] // "fail") else (.fail_action // "fail") end'
+  fail_action=$(echo "$check_json" | jq -r --arg p "${PLATFORM:-}" "$fail_action_jq")
   local fail_status="FAIL"
   [[ "$fail_action" == "warn" ]] && fail_status="WARN"
   local pattern_jq='if (.pattern | type) == "object" then (.pattern[$p] // "") else (.pattern // "") end'
@@ -908,7 +941,7 @@ run_phase() {
     local check_desc
     check_desc=$(echo "$check" | jq -r '.description')
     local fail_action
-    fail_action=$(echo "$check" | jq -r '.fail_action // "fail"')
+    fail_action=$(echo "$check" | jq -r --arg p "${PLATFORM:-}" 'if (.fail_action | type) == "object" then (.fail_action[$p] // "fail") else (.fail_action // "fail") end')
 
     local result
     result=$(validate_check "$phase_log_file" "$check")
@@ -940,6 +973,9 @@ run_phase() {
     checks_json=$(echo "$checks_json" | jq --arg k "$check_id" --argjson v "$result" '. + {($k): $v}')
     i=$((i + 1))
   done
+
+  # Scrub device/customer IDs from saved phase log artifact after validation finishes.
+  scrub_ids_file "$phase_log_file"
 
   # Produce phase result
   local phase_result

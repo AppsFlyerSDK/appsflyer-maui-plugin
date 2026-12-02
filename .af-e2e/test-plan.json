@@ -285,7 +285,7 @@
         },
         {
           "id": "custom_event_http_200",
-          "description": "Named custom event is dispatched by the SDK (Android: native request payload carries eventName af_qa_custom_purchase; iOS: bridge logEvent result true). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
+          "description": "Named custom event is dispatched by the SDK (Android: native request payload carries eventName af_qa_custom_purchase; iOS: bridge logEvent result true with awaitResponse). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
           "type": "count_matches",
           "pattern": {
             "android": "preparing data:.*\"eventName\":\"af_qa_custom_purchase\"",
@@ -336,23 +336,29 @@
         },
         {
           "id": "user_id_in_payload",
-          "description": "customer_user_id propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log and the QA [AF_QA][logEvent] line only echoes the test input, so iOS always WARNs as unverified until a native signal exists; fail_action is warn because it cannot be set per platform)",
+          "description": "customer_user_id propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so iOS WARNs as unverified until a native signal exists)",
           "type": "regex_match",
           "pattern": {
-            "android": "(preparing data:|\"customer_user_id\"|\"appUserId\"|\"af_customer_user_id\").*e2e_user_42",
+            "android": "preparing data:.*\"(appUserId|customer_user_id|af_customer_user_id)\":\"e2e_user_42\"",
             "ios": "iOS native payload not logged; customer_user_id propagation unverified"
           },
-          "fail_action": "warn"
+          "fail_action": {
+            "android": "fail",
+            "ios": "warn"
+          }
         },
         {
           "id": "additional_data_in_payload",
-          "description": "additional data tenant key propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log and the QA [AF_QA][logEvent] line only echoes the test input, so iOS always WARNs as unverified until a native signal exists; fail_action is warn because it cannot be set per platform)",
+          "description": "additional data tenant key propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so iOS WARNs as unverified until a native signal exists)",
           "type": "regex_match",
           "pattern": {
-            "android": "(preparing data:.*tenant|\"tenant\" ?: ?\"qa_eu\")",
+            "android": "preparing data:.*\"(customData|custom_data)\".*tenant.*qa_eu",
             "ios": "iOS native payload not logged; additional data propagation unverified"
           },
-          "fail_action": "warn"
+          "fail_action": {
+            "android": "fail",
+            "ios": "warn"
+          }
         },
         {
           "id": "is_first_launch_true",

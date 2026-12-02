@@ -174,6 +174,11 @@ internal static class QaRunner
         }, "logEvent: af_content_view sent");
     }
 
+    // iOS needs awaitResponse so result: true confirms HTTP 200 (os_log omits request bodies);
+    // Android AppsFlyerRPC enforces a hardcoded 5s callback timeout that trips when cold-start
+    // RC_CDN + CONVERSION + GAID_retry queue behind launch, while e2e verifies native preparing data directly.
+    static bool AwaitEventResponse => OperatingSystem.IsIOS();
+
     // E2E-004: one value per wire type (double, string, int, bool, nested map).
     static async Task RunCustomEventAsync()
     {
@@ -189,7 +194,7 @@ internal static class QaRunner
                 ["experiment"] = "rc_pipeline_v1",
                 ["ab_variant"] = "B",
             },
-        });
+        }, awaitResponse: AwaitEventResponse);
         E2eStatus.Set("E2E-004", ok);
     }
 
@@ -197,13 +202,10 @@ internal static class QaRunner
     static async Task RunIdentityCheckAsync()
     {
         await RunIdentityApisAsync();
-        // awaitResponse drains earlier queued Android INAPP tasks before E2E-006 toggles stop(true).
         var ok = await LogEventAsync("af_qa_identity_check", new Dictionary<string, object?>
         {
-            ["customer_user_id"] = CustomerUserId,
-            ["tenant"] = "qa_eu",
-            ["experiment"] = "rc_pipeline_v1",
-        }, awaitResponse: true);
+            ["check"] = "identity",
+        }, awaitResponse: AwaitEventResponse);
         E2eStatus.Set("E2E-005", ok);
     }
 
@@ -212,12 +214,16 @@ internal static class QaRunner
     {
         try
         {
+            // Give Android's queued af_qa_identity_check task a moment to start before stop(true) clears pending tasks.
+            if (OperatingSystem.IsAndroid())
+                await Task.Delay(TimeSpan.FromSeconds(2));
+
             var stopOk = await Call("stop", () => Sdk.Stop(true), "result: true");
             // awaitResponse synchronizes on the native SDK task rejecting while stopped (Android queues
             // the INAPP task even while stopped and checks isStopped() when the task executes).
             var suppressedOk = await LogSuppressedEventAsync();
             var resumeOk = await Call("stop", () => Sdk.Stop(false), "result: false");
-            var resumedOk = await LogEventAsync("af_qa_resumed", new Dictionary<string, object?>(), awaitResponse: true);
+            var resumedOk = await LogEventAsync("af_qa_resumed", new Dictionary<string, object?>(), awaitResponse: AwaitEventResponse);
             E2eStatus.Set("E2E-006", stopOk && suppressedOk && resumeOk && resumedOk);
         }
         catch (Exception ex)

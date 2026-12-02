@@ -37,8 +37,8 @@ out=$(validate_check "$tmp" "$quoted_contains")
 status=$(printf '%s' "$out" | jq -r '.status')
 [[ "$status" == "WARN" ]] || { echo "FAIL: expected WARN for unmatched quoted log_contains, got: $out"; exit 1; }
 
-# 3. Actual phase_5 checks from .af-e2e/test-plan.json: native payload on Android; iOS cannot observe the
-# payload, so the QA app's own [AF_QA] echo must never produce PASS (WARN: unverified).
+# 3. Actual phase_5 checks from .af-e2e/test-plan.json: native payload on Android (FAIL when missing);
+# iOS cannot observe the payload, so the QA app's own [AF_QA] echo must never produce PASS (WARN: unverified).
 plan="../.af-e2e/test-plan.json"
 uid_check=$(jq -c '.phases[] | select(.id=="phase_5") | .checks[] | select(.id=="user_id_in_payload")' "$plan")
 add_check=$(jq -c '.phases[] | select(.id=="phase_5") | .checks[] | select(.id=="additional_data_in_payload")' "$plan")
@@ -46,16 +46,22 @@ add_check=$(jq -c '.phases[] | select(.id=="phase_5") | .checks[] | select(.id==
 printf '%s\n' '[AF_QA][logEvent] name=af_qa_identity_check params={customer_user_id: e2e_user_42, tenant: qa_eu, experiment: rc_pipeline_v1}' > "$tmp"
 
 PLATFORM=ios
-expect WARN "iOS user_id_in_payload must not PASS on the QA echo" "$(validate_check "$tmp" "$uid_check")"
-expect WARN "iOS additional_data_in_payload must not PASS on the QA echo" "$(validate_check "$tmp" "$add_check")"
+expect WARN "iOS user_id_in_payload must WARN on the QA echo" "$(validate_check "$tmp" "$uid_check")"
+expect WARN "iOS additional_data_in_payload must WARN on the QA echo" "$(validate_check "$tmp" "$add_check")"
 
 PLATFORM=android
-expect WARN "Android user_id_in_payload must not PASS on [AF_QA]-only logs" "$(validate_check "$tmp" "$uid_check")"
-expect WARN "Android additional_data_in_payload must not PASS on [AF_QA]-only logs" "$(validate_check "$tmp" "$add_check")"
+expect FAIL "Android user_id_in_payload must FAIL on [AF_QA]-only logs" "$(validate_check "$tmp" "$uid_check")"
+expect FAIL "Android additional_data_in_payload must FAIL on [AF_QA]-only logs" "$(validate_check "$tmp" "$add_check")"
 
-printf '%s\n' 'AppsFlyer_7.0.4: preparing data: {"appUserId":"e2e_user_42","tenant":"qa_eu"}' >> "$tmp"
+printf '%s\n' 'AppsFlyer_7.0.4: preparing data: {"eventName":"af_qa_custom_purchase","eventValue":"{\"metadata\":{\"tenant\":\"qa_eu\"}}"}' >> "$tmp"
+expect FAIL "Android additional_data_in_payload must FAIL on custom event metadata.tenant without custom_data" "$(validate_check "$tmp" "$add_check")"
+
+printf '%s\n' 'AppsFlyer_7.0.4: preparing data: {"appUserId":"e2e_user_42","customData":"{\"tenant\":\"qa_eu\",\"experiment\":\"rc_pipeline_v1\"}"}' >> "$tmp"
 expect PASS "Android user_id_in_payload on native preparing data" "$(validate_check "$tmp" "$uid_check")"
 expect PASS "Android additional_data_in_payload on native preparing data" "$(validate_check "$tmp" "$add_check")"
+
+PLATFORM=unknown
+expect FAIL "per-platform fail_action defaults to FAIL for unknown platform" "$(validate_check "$tmp" '{"id":"fa1","type":"log_contains","pattern":"never-matches","fail_action":{"ios":"warn"}}')"
 
 # 4. absent: literal by default, ERE with "regex": true.
 printf '%s\n' '[AF_QA][logEvent] error: boom' 'clean line' > "$tmp"
