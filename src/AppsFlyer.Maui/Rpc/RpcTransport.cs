@@ -95,6 +95,7 @@ internal sealed class AndroidRpcExecutor
         {
             if (work.IsCompleted)
             {
+                _ = work.Exception;
                 _gate.Release();
             }
             else

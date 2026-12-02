@@ -243,6 +243,11 @@ internal sealed class RpcBridge
 
     private static int? TryGetSdkCode(RpcResult result)
     {
+        if (result.ErrorCode is { } flatCode)
+        {
+            return flatCode;
+        }
+
         if (result.Error.ValueKind == JsonValueKind.Object &&
             result.Error.TryGetProperty("code", out var codeElement) &&
             codeElement.ValueKind == JsonValueKind.Number &&

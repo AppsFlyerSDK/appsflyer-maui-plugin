@@ -15,9 +15,6 @@ internal sealed class RpcEnvelope
     public RpcProtocolError? Error { get; init; }
 }
 
-/// <summary>
-/// SDK result payload inside the envelope (<c>result</c>).
-/// </summary>
 internal sealed class RpcResult
 {
     /// <summary>Null when the envelope omits <c>success</c> (treated as success).</summary>
@@ -29,9 +26,9 @@ internal sealed class RpcResult
 
     public string? ErrorType { get; init; }
 
-    /// <summary>
-    /// SDK failure details when <see cref="Success"/> is false.
-    /// </summary>
+    /// <summary>Numeric SDK error code emitted flat by iOS AppsFlyerRPC (e.g. code 11 when stopped).</summary>
+    public int? ErrorCode { get; init; }
+
     public JsonElement Error { get; init; }
 }
 

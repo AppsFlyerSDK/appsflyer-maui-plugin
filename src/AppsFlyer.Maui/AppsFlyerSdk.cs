@@ -200,8 +200,11 @@ public sealed partial class AppsFlyerSdk
             cancellationToken);
     }
 
-    public Task UpdateUninstallToken(string token, CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("updateServerUninstallToken", RpcJson.Object(("token", token)), cancellationToken);
+    public Task UpdateUninstallToken(string token, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        return _bridge.InvokeAsync("updateServerUninstallToken", RpcJson.Object(("token", token)), cancellationToken);
+    }
 
     public async Task<JsonElement> ValidateAndLogInAppPurchase(
         PurchaseDetails purchase,
@@ -259,7 +262,6 @@ public sealed partial class AppsFlyerSdk
         private EventHandler<T>? _handler;
         private T? _missed;
 
-        /// <summary>Subscribes and returns the missed payload if this is the first subscriber.</summary>
         public T? Add(EventHandler<T>? value)
         {
             if (value is null)
@@ -284,7 +286,6 @@ public sealed partial class AppsFlyerSdk
                 _handler -= value;
         }
 
-        /// <summary>Returns the current handlers, or keeps <paramref name="args"/> for replay when there are none.</summary>
         public EventHandler<T>? HandlerOrBuffer(T args)
         {
             lock (_gate)

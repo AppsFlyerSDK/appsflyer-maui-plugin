@@ -62,8 +62,8 @@ public static class MauiAppBuilderExtensions
                 {
                     if (userActivity?.WebPageUrl?.AbsoluteString is { Length: > 0 } url)
                     {
-                        _ = SafeLifecycle(sdk, () =>
-                            sdk.iOS.ContinueUserActivity(url, userActivity.ActivityType));
+                        var activityType = userActivity.ActivityType;
+                        _ = SafeLifecycle(sdk, () => sdk.iOS.ContinueUserActivity(url, activityType));
                     }
 
                     return false;
@@ -71,8 +71,8 @@ public static class MauiAppBuilderExtensions
 
                 ios.FinishedLaunching((app, launchOptions) =>
                 {
-                    _ = SafeLifecycle(sdk, () =>
-                        sdk.iOS.HandleLaunchOptions(ToStringObjectMap(launchOptions)));
+                    var options = ToStringObjectMap(launchOptions);
+                    _ = SafeLifecycle(sdk, () => sdk.iOS.HandleLaunchOptions(options));
                     return true;
                 });
                 ios.OpenUrl((app, url, options) => ForwardUrl(url.AbsoluteString, ToStringObjectMap(options)));
