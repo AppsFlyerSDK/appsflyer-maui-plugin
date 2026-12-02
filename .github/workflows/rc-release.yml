@@ -33,7 +33,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: 'Do not push to nuget.org (still cuts the branch, opens the PR, and creates the prerelease)'
+        description: 'Do not push to nuget.org or create the prerelease tag (still cuts the branch and opens the PR)'
         required: false
         type: boolean
         default: true
@@ -441,8 +441,9 @@ jobs:
   create-prerelease:
     name: Create GitHub prerelease
     needs: [validate-release, prepare-branch, publish-rc]
-    # Soft-fail: same as open-pr — keep parent green after publish so rc-smoke still runs.
-    continue-on-error: true
+    # Required on real publishes: rc-smoke.yml anchors post-tag diff checks on refs/tags/$VERSION.
+    # Skipped on dry runs so a dry run never cuts an immovable tag ahead of the real publish.
+    if: inputs.dry_run != true
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -525,11 +526,15 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
-          # PR / prerelease are soft-fail (continue-on-error); hard-require publish path only.
+          # open-pr is soft-fail (continue-on-error); create-prerelease is hard-required on real
+          # publishes (rc-smoke anchors on refs/tags/$VERSION) and skipped on dry runs.
           HARD_OK=true
           for r in "$VALIDATE" "$PREPARE" "$CI" "$E2E_ANDROID" "$E2E_IOS" "$PUBLISH"; do
             if [[ "$r" != "success" ]]; then HARD_OK=false; fi
           done
+          if [[ "$DRY_RUN" != "true" && "$PRERELEASE" != "success" ]]; then
+            HARD_OK=false
+          fi
           echo "hard_ok=$HARD_OK" >> "$GITHUB_OUTPUT"
           if [[ -n "${CI_SLACK_HOOK:-}" ]]; then
             echo "has_slack_hook=true" >> "$GITHUB_OUTPUT"
@@ -580,7 +585,9 @@ jobs:
               echo "*Sources:*"
               if [[ -n "$BRANCH" ]]; then
                 echo ":github: Branch: <https://github.com/$REPO/tree/$BRANCH>"
-                echo ":github: Prerelease: <https://github.com/$REPO/releases/tag/$VER>"
+                if [[ "$DRY_RUN" != "true" ]]; then
+                  echo ":github: Prerelease: <https://github.com/$REPO/releases/tag/$VER>"
+                fi
               fi
               echo ":github: Run: <$RUN_URL>"
               if [[ "$DRY_RUN" != "true" ]]; then
@@ -611,8 +618,10 @@ jobs:
                 [[ "$E2E_ANDROID" != "success" ]] && failed_checks+=("run-e2e-android")
                 [[ "$E2E_IOS" != "success" ]] && failed_checks+=("run-e2e-ios")
                 FAILED_AT="$(IFS=', '; echo "${failed_checks[*]}")"
-              else
+              elif [[ "$PUBLISH" != "success" ]]; then
                 FAILED_AT="publish-rc"
+              else
+                FAILED_AT="create-prerelease"
               fi
               echo ":warning: *MAUI RC failed at \`$FAILED_AT\`*"
               echo ""
@@ -624,6 +633,7 @@ jobs:
               echo ""
               echo "*Downstream:*"
               echo "• rc-publish: $PUBLISH"
+              echo "• create-prerelease: $PRERELEASE"
             fi
             echo "SLACKEOF"
           } >> "$GITHUB_OUTPUT"
@@ -648,7 +658,7 @@ jobs:
             echo "::error::RC release did not complete"
             exit 1
           fi
-          if [[ "$PR" != "success" || "$PRERELEASE" != "success" ]]; then
-            echo "::warning::open-pr ($PR) or create-prerelease ($PRERELEASE) soft-failed; publish still ok"
+          if [[ "$PR" != "success" ]]; then
+            echo "::warning::open-pr ($PR) soft-failed; publish still ok"
           fi
           echo "RC release completed"

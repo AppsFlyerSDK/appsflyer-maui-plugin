@@ -64,7 +64,9 @@ bump_android() {
 # Frameworks must be Apple-signed by AppsFlyer's team (macOS only; codesign is absent on Linux).
 verify_ios_signature() {
   local fw="$1" out
-  codesign --verify --strict "$fw" || { echo "Invalid code signature: $fw" >&2; exit 1; }
+  codesign --verify --strict \
+    -R "=anchor apple generic and certificate leaf[subject.OU] = \"${AF_TEAM_ID}\"" \
+    "$fw" || { echo "Invalid code signature or untrusted team: $fw" >&2; exit 1; }
   out="$(codesign -dv --verbose=2 "$fw" 2>&1)"
   grep -qxF "TeamIdentifier=${AF_TEAM_ID}" <<< "$out" || {
     echo "Unexpected TeamIdentifier for $fw (want ${AF_TEAM_ID}):" >&2
@@ -93,8 +95,19 @@ verify_rpc_bridge_symbol() {
   [[ "$found" == "1" ]] || { echo "No AppsFlyerRPC slice binaries found under $xcfw" >&2; exit 1; }
 }
 
+stage=""
+
 refresh_ios() {
   local lib_ver="$1" rpc_ver="$2"
+  command -v codesign >/dev/null || {
+    echo "codesign not available; cannot verify XCFramework signatures (run on macOS)." >&2
+    exit 1
+  }
+  command -v nm >/dev/null || {
+    echo "nm not available; cannot verify ${RPC_BRIDGE_SYMBOL}" >&2
+    exit 1
+  }
+
   echo "iOS frameworks -> Lib=$lib_ver RPC=$rpc_ver"
   mkdir -p "$FW/_zips"
   (
@@ -104,24 +117,27 @@ refresh_ios() {
     gh release download "$rpc_ver" --repo AppsFlyerSDK/appsflyer-apple-rpc \
       --pattern "AppsFlyerRPC-static.xcframework.zip" --clobber
   )
-  rm -rf "$FW/lib/AppsFlyerLib.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
-  unzip -q "$FW/_zips/AppsFlyerLib.xcframework.zip" -d "$FW/lib/"
-  unzip -q "$FW/_zips/AppsFlyerRPC-static.xcframework.zip" -d "$FW/rpc-static/"
+
+  stage="$(mktemp -d)"
+  trap 'if [[ -n "${stage:-}" ]]; then rm -rf "$stage"; fi' EXIT
+  mkdir -p "$stage/lib" "$stage/rpc-static"
+  unzip -q "$FW/_zips/AppsFlyerLib.xcframework.zip" -d "$stage/lib/"
+  unzip -q "$FW/_zips/AppsFlyerRPC-static.xcframework.zip" -d "$stage/rpc-static/"
   # Some RPC zips unpack as AppsFlyerRPC-static.xcframework; product path is AppsFlyerRPC.xcframework.
-  if [[ ! -d "$FW/rpc-static/AppsFlyerRPC.xcframework" && -d "$FW/rpc-static/AppsFlyerRPC-static.xcframework" ]]; then
-    mv "$FW/rpc-static/AppsFlyerRPC-static.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  if [[ ! -d "$stage/rpc-static/AppsFlyerRPC.xcframework" && -d "$stage/rpc-static/AppsFlyerRPC-static.xcframework" ]]; then
+    mv "$stage/rpc-static/AppsFlyerRPC-static.xcframework" "$stage/rpc-static/AppsFlyerRPC.xcframework"
   fi
-  test -d "$FW/lib/AppsFlyerLib.xcframework"
-  test -d "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  test -d "$stage/lib/AppsFlyerLib.xcframework"
+  test -d "$stage/rpc-static/AppsFlyerRPC.xcframework"
 
-  command -v codesign >/dev/null || {
-    echo "codesign not available; cannot verify XCFramework signatures (run on macOS)." >&2
-    exit 1
-  }
-  verify_ios_signature "$FW/lib/AppsFlyerLib.xcframework"
-  verify_ios_signature "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  verify_ios_signature "$stage/lib/AppsFlyerLib.xcframework"
+  verify_ios_signature "$stage/rpc-static/AppsFlyerRPC.xcframework"
+  verify_rpc_bridge_symbol "$stage/rpc-static/AppsFlyerRPC.xcframework"
 
-  verify_rpc_bridge_symbol "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  mkdir -p "$FW/lib" "$FW/rpc-static"
+  rm -rf "$FW/lib/AppsFlyerLib.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  mv "$stage/lib/AppsFlyerLib.xcframework" "$FW/lib/AppsFlyerLib.xcframework"
+  mv "$stage/rpc-static/AppsFlyerRPC.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
 
   # Refresh the pin table in VERSIONS.md (awk: portable vs BSD/GNU sed).
   awk -v lib="$lib_ver" -v rpc="$rpc_ver" '

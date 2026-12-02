@@ -120,20 +120,32 @@ jobs:
           REASON: ${{ steps.context.outputs.reason }}
         run: |
           set -euo pipefail
-          emit() { { echo "should_run=$1"; echo "skip_reason=$2"; echo "rc_version=$VERSION"; echo "release_branch=$BRANCH"; echo "head_sha=$3"; } >> "$GITHUB_OUTPUT"; }
+          emit_status() { { echo "should_run=$1"; echo "skip_reason=$2"; } >> "$GITHUB_OUTPUT"; }
 
           # No branch means nowhere to post a check run.
-          if [[ -z "$BRANCH" ]]; then emit false "$REASON" ""; exit 0; fi
+          if [[ -z "$BRANCH" ]]; then
+            { echo "rc_version=$VERSION"; echo "release_branch=$BRANCH"; echo "head_sha="; } >> "$GITHUB_OUTPUT"
+            emit_status false "$REASON"
+            exit 0
+          fi
 
           HEAD_SHA="$(git rev-parse HEAD)"
+          # Emit branch metadata before post-tag checks so downstream failure handlers
+          # still receive head_sha/rc_version/release_branch if resolve fails below.
+          {
+            echo "rc_version=$VERSION"
+            echo "release_branch=$BRANCH"
+            echo "head_sha=$HEAD_SHA"
+          } >> "$GITHUB_OUTPUT"
+
           PROPS_VERSION="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
           if [[ "$PROPS_VERSION" != "$VERSION" ]]; then
             echo "Directory.Build.props on $BRANCH has '$PROPS_VERSION', expected '$VERSION'; skipping."
-            emit false version_mismatch "$HEAD_SHA"; exit 0
+            emit_status false version_mismatch; exit 0
           fi
           if [[ "$DRY_RUN" == "true" ]]; then
             echo "Parent RC-release was a dry run; nothing on nuget.org to smoke."
-            emit false dry_run "$HEAD_SHA"; exit 0
+            emit_status false dry_run; exit 0
           fi
 
           # Only CHANGELOG.md and README.md may change after the RC tag was cut.
@@ -162,14 +174,14 @@ jobs:
             done
             if [[ -z "$missing" ]]; then
               echo "RC $VERSION indexed on nuget.org after ${ELAPSED}s."
-              emit true "" "$HEAD_SHA"; exit 0
+              emit_status true ""; exit 0
             fi
             echo "Not indexed yet:$missing (waited ${ELAPSED}s)"
             sleep "$POLL_INTERVAL_SECONDS"
             ELAPSED=$(( ELAPSED + POLL_INTERVAL_SECONDS ))
           done
           echo "RC $VERSION was not indexed within ${MAX_WAIT_SECONDS}s; posting a skipped check."
-          emit false not_on_nuget "$HEAD_SHA"
+          emit_status false not_on_nuget
 
   smoke-android:
     name: rc-smoke Android
@@ -293,7 +305,6 @@ jobs:
           path: .af-smoke/reports/
           retention-days: 30
 
-  # Post rc-smoke/nuget.org check run (success/failure when smoke ran, skipped otherwise).
   # rc-promote.yml accepts only `success`; `skipped` still blocks promotion.
   post-check-run:
     name: Post rc-smoke/nuget.org check run
@@ -307,6 +318,7 @@ jobs:
         uses: actions/github-script@v8
         env:
           HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
+          RESOLVE_RESULT: ${{ needs.resolve.result }}
           SHOULD_RUN: ${{ needs.resolve.outputs.should_run }}
           SKIP_REASON: ${{ needs.resolve.outputs.skip_reason }}
           RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
@@ -315,14 +327,19 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
           script: |
-            const { HEAD_SHA, SHOULD_RUN, SKIP_REASON, RC_VERSION, ANDROID_RESULT, IOS_RESULT, RUN_URL, CHECK_NAME } = process.env;
+            const { HEAD_SHA, RESOLVE_RESULT, SHOULD_RUN, SKIP_REASON, RC_VERSION, ANDROID_RESULT, IOS_RESULT, RUN_URL, CHECK_NAME } = process.env;
             const reasonLabels = {
               dry_run: 'Parent RC-release run was a dry run',
               not_on_nuget: 'RC not indexed on nuget.org in time',
               version_mismatch: 'Directory.Build.props on the release branch does not match the RC version'
             };
             let conclusion, title, summary;
-            if (SHOULD_RUN === 'true') {
+            if (RESOLVE_RESULT !== 'success') {
+              conclusion = 'failure';
+              title = 'rc-smoke FAIL';
+              summary = `rc-smoke resolve failed for RC \`${RC_VERSION || '(unknown)'}\` (result: **${RESOLVE_RESULT}**).\n\n` +
+                `See the resolve job logs for details (e.g. missing RC tag or disallowed post-tag changes): ${RUN_URL}`;
+            } else if (SHOULD_RUN === 'true') {
               const bothGreen = ANDROID_RESULT === 'success' && IOS_RESULT === 'success';
               conclusion = bothGreen ? 'success' : 'failure';
               title = bothGreen ? 'rc-smoke PASS' : 'rc-smoke FAIL';
@@ -348,11 +365,15 @@ jobs:
               output: { title, summary }
             });
 
-  # Same secret as RN: CI_SLACK_HOOK. Fire only when a real smoke run fails.
   notify-failure:
     name: Notify Slack on smoke failure
     needs: [resolve, smoke-android, smoke-ios]
-    if: always() && needs.resolve.outputs.should_run == 'true' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: >-
+      always() && (
+        needs.resolve.result == 'failure' ||
+        needs.resolve.result == 'cancelled' ||
+        (needs.resolve.outputs.should_run == 'true' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')))
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
@@ -363,5 +384,5 @@ jobs:
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": "<!here>\n:warning: *MAUI rc-smoke failed for `${{ needs.resolve.outputs.rc_version }}`*\n\nThe RC is published on nuget.org but smoke checks did not pass on the artifact. Production promotion is blocked.\n\n*Smoke results:*\n• iOS: ${{ needs.smoke-ios.result }}\n• Android: ${{ needs.smoke-android.result }}\n\n*Branch:* ${{ needs.resolve.outputs.release_branch }}\n*Run:* ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n*Next step:* Bump to `rc.N+1` and rerun the RC-release workflow with `dry_run=false`. Republishing the same RC version is not supported by NuGet."
+              "text": "<!here>\n:warning: *MAUI rc-smoke failed for `${{ needs.resolve.outputs.rc_version || 'unknown' }}`*\n\nThe RC is published on nuget.org but smoke checks did not pass on the artifact. Production promotion is blocked.\n\n*Smoke results:*\n• Resolve: ${{ needs.resolve.result }}\n• iOS: ${{ needs.smoke-ios.result }}\n• Android: ${{ needs.smoke-android.result }}\n\n*Branch:* ${{ needs.resolve.outputs.release_branch || 'unknown' }}\n*Run:* ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n*Next step:* Bump to `rc.N+1` and rerun the RC-release workflow with `dry_run=false`. Republishing the same RC version is not supported by NuGet."
             }

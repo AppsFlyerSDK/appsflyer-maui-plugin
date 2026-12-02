@@ -108,18 +108,21 @@ jobs:
             fail_or_warn "Tag $VERSION already exists"
           fi
 
-          code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/appsflyer.maui/index.json")"
-          case "$code" in
-            200) if jq -e --arg v "$VERSION" '.versions | index($v)' /tmp/nuget-index.json >/dev/null; then
-                   if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
-                     echo "::warning::AppsFlyer.Maui $VERSION is already on nuget.org (continuing: allow_existing_nuget recovery mode)"
-                   else
-                     fail_or_warn "AppsFlyer.Maui $VERSION is already on nuget.org"
-                   fi
-                 fi ;;
-            404) ;;
-            *) echo "::error::nuget.org returned HTTP $code"; exit 1 ;;
-          esac
+          VER_LC="$(tr '[:upper:]' '[:lower:]' <<<"$VERSION")"
+          for id in appsflyer.maui.bindings.android appsflyer.maui.bindings.ios appsflyer.maui; do
+            code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/index.json")"
+            case "$code" in
+              200) if jq -e --arg v "$VER_LC" '.versions | index($v)' /tmp/nuget-index.json >/dev/null; then
+                     if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
+                       echo "::warning::$id $VERSION is already on nuget.org (continuing: allow_existing_nuget recovery mode)"
+                     else
+                       fail_or_warn "$id $VERSION is already on nuget.org"
+                     fi
+                   fi ;;
+              404) ;;
+              *) echo "::error::nuget.org returned HTTP $code for $id"; exit 1 ;;
+            esac
+          done
           echo "Tag and nuget.org checks passed for $VERSION"
 
   publish-to-nuget:

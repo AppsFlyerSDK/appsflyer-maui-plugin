@@ -71,7 +71,7 @@ jobs:
       - run: for t in scripts/test-*.sh; do bash "$t"; done
       - uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
         # al: skip check-run report on fork PRs (read-only GITHUB_TOKEN); use a workflow_run consumer of test-results if fork annotations are needed
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ !cancelled() && inputs.ref == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         with:
           name: C# Tests
           path: artifacts/test/**/*.trx

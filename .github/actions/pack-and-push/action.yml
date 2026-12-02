@@ -133,10 +133,14 @@ runs:
               404) echo "$id $VERSION not on nuget.org yet; will push."; continue ;;
               *) echo "::error::nuget.org returned HTTP $code for $id $VERSION"; exit 1 ;;
             esac
-            rm -rf "$RUNNER_TEMP/local-x" "$RUNNER_TEMP/remote-x"
+            rm -rf "$RUNNER_TEMP/local-x" "$RUNNER_TEMP/remote-x" "$RUNNER_TEMP/local.sha" "$RUNNER_TEMP/remote.sha"
             unzip -q "artifacts/nuget/$id.$VERSION.nupkg" -d "$RUNNER_TEMP/local-x"
             unzip -q "$remote_pkg" -d "$RUNNER_TEMP/remote-x"
-            if ! diff <(tree_hashes "$RUNNER_TEMP/local-x") <(tree_hashes "$RUNNER_TEMP/remote-x"); then
+            tree_hashes "$RUNNER_TEMP/local-x" > "$RUNNER_TEMP/local.sha"
+            tree_hashes "$RUNNER_TEMP/remote-x" > "$RUNNER_TEMP/remote.sha"
+            test -s "$RUNNER_TEMP/local.sha"
+            test -s "$RUNNER_TEMP/remote.sha"
+            if ! diff "$RUNNER_TEMP/local.sha" "$RUNNER_TEMP/remote.sha"; then
               echo "::error::$id $VERSION built in this run differs from the package published on nuget.org"
               exit 1
             fi
@@ -144,7 +148,11 @@ runs:
           done
         fi
 
+        push_args=()
+        if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
+          push_args=(--skip-duplicate)
+        fi
         for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
           dotnet nuget push "artifacts/nuget/$id.$VERSION.nupkg" \
-            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json ${push_args[@]+"${push_args[@]}"}
         done
