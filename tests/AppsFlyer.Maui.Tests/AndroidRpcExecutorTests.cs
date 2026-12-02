@@ -219,4 +219,68 @@ public sealed class AndroidRpcExecutorTests
         Assert.True(secondInvoked);
         Assert.Equal("third", await executor.ExecuteAsync("3", (_, _) => Task.FromResult("third"), CancellationToken.None).WaitAsync(Timeout));
     }
+
+    [Fact]
+    public async Task Cancel_with_token_ignoring_invoke_that_later_faults_releases_gate_and_observes_fault()
+    {
+        var executor = new AndroidRpcExecutor();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var hang = new ManualResetEventSlim();
+        using var cts = new CancellationTokenSource();
+        var boom = new InvalidOperationException("late native fault");
+        var secondInvoked = false;
+        AggregateException? unobserved = null;
+        EventHandler<UnobservedTaskExceptionEventArgs> onUnobserved = (_, e) =>
+        {
+            if (e.Exception.Flatten().InnerExceptions.Contains(boom))
+            {
+                Volatile.Write(ref unobserved, e.Exception);
+                e.SetObserved();
+            }
+        };
+
+        string FaultAfterRelease()
+        {
+            started.TrySetResult();
+            Assert.True(hang.Wait(Timeout));
+            throw boom;
+        }
+
+        TaskScheduler.UnobservedTaskException += onUnobserved;
+        try
+        {
+            var first = executor.ExecuteAsync(
+                "1",
+                (_, _) => Task.Run(FaultAfterRelease, CancellationToken.None),
+                cts.Token);
+            var second = executor.ExecuteAsync(
+                "2",
+                (_, _) => { secondInvoked = true; return Task.FromResult("second"); },
+                CancellationToken.None);
+
+            await started.Task.WaitAsync(Timeout);
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Timeout));
+            Assert.True(first.IsCanceled);
+            Assert.False(second.IsCompleted);
+            Assert.False(secondInvoked);
+
+            hang.Set();
+
+            Assert.Equal("second", await second.WaitAsync(Timeout));
+            Assert.True(secondInvoked);
+            Assert.Equal("third", await executor.ExecuteAsync("3", (_, _) => Task.FromResult("third"), CancellationToken.None).WaitAsync(Timeout));
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.Null(Volatile.Read(ref unobserved));
+        }
+        finally
+        {
+            hang.Set();
+            TaskScheduler.UnobservedTaskException -= onUnobserved;
+        }
+    }
 }

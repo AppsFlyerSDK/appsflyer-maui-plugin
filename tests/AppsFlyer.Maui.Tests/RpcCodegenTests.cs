@@ -533,7 +533,6 @@ public sealed class RpcCodegenTests
     private static string Params(string properties, string required) =>
         $$"""{"type":"object","properties":{{properties}},"required":{{required}}}""";
 
-    // Text of the facade method that invokes the given rpc (from its signature line through the closing brace).
     private static string MethodBody(string content, string rpc)
     {
         var call = content.IndexOf($"InvokeAsync(\"{rpc}\"", StringComparison.Ordinal);
