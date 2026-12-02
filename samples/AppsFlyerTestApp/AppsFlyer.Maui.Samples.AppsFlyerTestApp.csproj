@@ -14,7 +14,6 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
     <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
-    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
     <ValidateXcodeVersion>false</ValidateXcodeVersion>
     <MtouchLink>None</MtouchLink>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>

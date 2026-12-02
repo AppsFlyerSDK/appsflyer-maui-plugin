@@ -7,7 +7,6 @@
     <IsBindingProject>true</IsBindingProject>
     <!-- AppsFlyerRPC uses Swift actors (AFRPCHandlerStateActor); concurrency runtime is OS-provided from iOS 15. -->
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
-    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +22,7 @@
       <SmartLink>False</SmartLink>
       <ForceLoad>True</ForceLoad>
       <IsCxx>true</IsCxx>
+      <LinkWithSwiftSystemLibraries>true</LinkWithSwiftSystemLibraries>
       <!-- WARNING: the "-u" symbol below is a Swift-mangled ObjC class name, not a stable ObjC name.
            It comes from SWIFT_CLASS("_TtC12AppsFlyerRPC18AppsFlyerRPCBridge") in
            AppsFlyerRPC-Swift.h (the class has no @objc(Name) alias). The mangling encodes the module
@@ -36,10 +36,6 @@
            in the rc-prep tooling. -->
       <LinkerFlags>-ObjC -u _OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge</LinkerFlags>
     </NativeReference>
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="buildTransitive\AppsFlyer.Maui.Bindings.iOS.targets" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 
 </Project>

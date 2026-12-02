@@ -5,8 +5,6 @@
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <RootNamespace>AppsFlyer.Maui.QA</RootNamespace>
-    <!-- Tooling test-app contract: com.appsflyer.qa.<plugin> on both platforms. -->
-    <!-- Shared with Flutter/RN/Capacitor QA apps under the same DEV_KEY (see Cap capacitor.config.ts). -->
     <ApplicationId>com.appsflyer.engagement</ApplicationId>
     <ApplicationTitle>AF QA MAUI</ApplicationTitle>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
@@ -16,7 +14,6 @@
     <AndroidManifest Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">..\shared\Platforms\Android\AndroidManifest.xml</AndroidManifest>
     <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
-    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
     <ValidateXcodeVersion>false</ValidateXcodeVersion>
     <MtouchLink>None</MtouchLink>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>

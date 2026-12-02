@@ -1,5 +1,0 @@
-<Project>
-  <PropertyGroup>
-    <EnableSwiftRuntimeSupport Condition="'$(EnableSwiftRuntimeSupport)' == ''">true</EnableSwiftRuntimeSupport>
-  </PropertyGroup>
-</Project>
