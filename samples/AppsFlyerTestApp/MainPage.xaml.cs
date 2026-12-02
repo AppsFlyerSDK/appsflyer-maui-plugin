@@ -9,18 +9,22 @@ public partial class MainPage : ContentPage
     static int _sdkStarted;
     readonly CartStore _cart = CartStore.Instance;
     bool _subscribed;
+    bool _destroyingHooked;
 
     public MainPage()
     {
         InitializeComponent();
-        Loaded += (_, _) => Subscribe();
-        Unloaded += (_, _) => Unsubscribe();
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
         Subscribe();
+        if (!_destroyingHooked && Window is { } window)
+        {
+            _destroyingHooked = true;
+            window.Destroying += (_, _) => Unsubscribe();
+        }
 
         if (Interlocked.Exchange(ref _sdkStarted, 1) == 0)
             _ = TestAppRunner.RunAsync();
