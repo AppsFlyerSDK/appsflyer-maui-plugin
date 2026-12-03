@@ -14,18 +14,18 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
     <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
-    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
     <ValidateXcodeVersion>false</ValidateXcodeVersion>
     <MtouchLink>None</MtouchLink>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CA1422</NoWarn>
     <!-- adb install needs embed; override with -p:EmbedAssembliesIntoApk=false for faster IDE Debug. -->
     <EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
+    <QaEnvRequired>true</QaEnvRequired>
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
-    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
+    <MauiIcon Include="..\shared\Resources\AppIcon\appicon.svg" ForegroundFile="..\shared\Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
+    <MauiSplashScreen Include="..\shared\Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
     <MauiImage Include="Resources\Images\*" />
   </ItemGroup>
 
@@ -37,13 +37,10 @@
     <ProjectReference Include="..\..\src\AppsFlyer.Maui\AppsFlyer.Maui.csproj" />
   </ItemGroup>
 
-  <!-- Keep Swift ObjC bridge class from dead-strip when ForceLoad static libs are linked. -->
   <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-ios'))">
-    <_CustomLinkFlags Include="-u" />
-    <_CustomLinkFlags Include="_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge" />
     <!-- Merge launch screen so the app is not letterboxed on modern iPhones. -->
     <PartialAppManifest Include="Platforms\iOS\Info.plist" />
   </ItemGroup>
 
-  <Import Project="..\GenerateSampleEnv.targets" />
+  <Import Project="..\shared\QaEnv.targets" />
 </Project>

@@ -40,16 +40,20 @@ public sealed partial class AndroidApi
 
     public Task SendPushNotificationData(string campaign, string pid, bool? isRetargeting = null, IReadOnlyDictionary<string, string>? additionalParameters = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(campaign);
+        ArgumentNullException.ThrowIfNull(pid);
         return _bridge.InvokeAsync("sendPushNotificationData", RpcJson.Object(("campaign", campaign), ("pid", pid), ("isRetargeting", isRetargeting), ("additionalParameters", additionalParameters)), cancellationToken);
     }
 
     public Task SetAndroidIdData(string androidId, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(androidId);
         return _bridge.InvokeAsync("setAndroidIdData", RpcJson.Object(("androidId", androidId)), cancellationToken);
     }
 
     public Task SetAppId(string appId, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(appId);
         return _bridge.InvokeAsync("setAppId", RpcJson.Object(("appId", appId)), cancellationToken);
     }
 
@@ -65,6 +69,7 @@ public sealed partial class AndroidApi
 
     public Task SetImeiData(string imei, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(imei);
         return _bridge.InvokeAsync("setImeiData", RpcJson.Object(("imei", imei)), cancellationToken);
     }
 
@@ -75,21 +80,25 @@ public sealed partial class AndroidApi
 
     public Task SetLogLevel(string logLevel, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(logLevel);
         return _bridge.InvokeAsync("setLogLevel", RpcJson.Object(("logLevel", logLevel)), cancellationToken);
     }
 
     public Task SetOaidData(string oaid, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(oaid);
         return _bridge.InvokeAsync("setOaidData", RpcJson.Object(("oaid", oaid)), cancellationToken);
     }
 
     public Task SetOutOfStore(string sourceName, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(sourceName);
         return _bridge.InvokeAsync("setOutOfStore", RpcJson.Object(("sourceName", sourceName)), cancellationToken);
     }
 
     public Task SetPreinstallAttribution(string mediaSource, string? campaign = null, string? siteId = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(mediaSource);
         return _bridge.InvokeAsync("setPreinstallAttribution", RpcJson.Object(("mediaSource", mediaSource), ("campaign", campaign), ("siteId", siteId)), cancellationToken);
     }
 }

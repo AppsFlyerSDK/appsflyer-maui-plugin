@@ -19,9 +19,8 @@ public sealed class RpcCodegenTests
     private const string Android = "AndroidApi.Rpc.g.cs";
     private const string Ios = "IosApi.Rpc.g.cs";
     private const string Map = "RpcMap.g.cs";
-    private const string Exposed = "ExposedRpcMethods.g.cs";
     private static readonly string[] FacadeFiles = [Sdk, Android, Ios];
-    private static readonly string[] GeneratedFiles = [Android, Sdk, Exposed, Ios, Map];
+    private static readonly string[] GeneratedFiles = [Android, Sdk, Ios, Map];
 
     [Fact]
     public void OutputIsDeterministicAcrossRunsAndMethodOrder()
@@ -78,15 +77,15 @@ public sealed class RpcCodegenTests
         var generatedRpc = facades.Select(f => f.Rpc).ToHashSet(StringComparer.Ordinal);
 
         Assert.Equal(facades.Count, generatedRpc.Count);
-        Assert.Subset(schemaNames, NotExposedRpcMethods.All.ToHashSet(StringComparer.Ordinal));
+        Assert.Subset(schemaNames, Program.NotExposed);
         Assert.DoesNotContain(facades, f => Program.HandExposed.ContainsKey(f.Rpc));
         Assert.Equal(
-            Program.HandExposed.Keys.Order(StringComparer.Ordinal),
-            ExposedRpcMethods.All.Keys.Except(generatedRpc).Order(StringComparer.Ordinal));
-        Assert.All(facades, f => Assert.Equal(f.Target, ExposedRpcMethods.All.GetValueOrDefault(f.Rpc)));
-        Assert.Equal(
-            schemaNames.Except(NotExposedRpcMethods.All).Order(StringComparer.Ordinal),
-            ExposedRpcMethods.All.Keys.Order(StringComparer.Ordinal));
+            schemaNames.Except(Program.NotExposed).Order(StringComparer.Ordinal),
+            Program.HandExposed.Keys.Union(generatedRpc).Order(StringComparer.Ordinal));
+        Assert.Subset(schemaNames, Program.InternalFacades);
+        Assert.All(
+            facades.Where(f => Program.InternalFacades.Contains(f.Rpc)),
+            f => Assert.StartsWith("internal ", f.Signature, StringComparison.Ordinal));
         Assert.Equal(schemaNames.Order(StringComparer.Ordinal), RpcMap.Methods.Keys.Order(StringComparer.Ordinal));
     }
 
@@ -116,12 +115,77 @@ public sealed class RpcCodegenTests
             """
                 public Task SetWidgetChannel(string channel, CancellationToken cancellationToken = default)
                 {
+                    ArgumentNullException.ThrowIfNull(channel);
                     return _bridge.InvokeAsync("setWidgetChannel", RpcJson.Object(("channel", channel)), cancellationToken);
                 }
             """.ReplaceLineEndings(),
             files[file]);
         foreach (var other in FacadeFiles.Where(f => f != file))
             Assert.DoesNotContain("SetWidgetChannel(", files[other]);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"string"}""", true, true)]
+    [InlineData("""{"type":"array","items":{"type":"string"}}""", true, true)]
+    [InlineData("""{"type":"object"}""", true, true)]
+    [InlineData("""{"type":"object","additionalProperties":{"type":"string"}}""", true, true)]
+    [InlineData("""{"oneOf":[{"type":"integer"},{"type":"string"}]}""", true, true)]
+    [InlineData("""{"type":"boolean"}""", true, false)]
+    [InlineData("""{"type":"integer"}""", true, false)]
+    [InlineData("""{"type":"number"}""", true, false)]
+    [InlineData("""{"type":["string","null"]}""", true, false)]
+    [InlineData("""{"type":["integer","null"]}""", true, false)]
+    [InlineData("""{"type":"string"}""", false, false)]
+    [InlineData("""{"type":"array","items":{"type":"string"}}""", false, false)]
+    [InlineData("""{"type":"boolean","default":true}""", false, false)]
+    public void NullGuard_OnlyForRequiredNonNullableReferenceParameters(string schema, bool required, bool guarded)
+    {
+        var files = Generate(RpcCodegenHarness.NewMethod(
+            "setWidgetValue",
+            Params($$"""{"value":{{schema}}}""", required ? """["value"]""" : "[]")));
+
+        Assert.Equal(guarded, files[Sdk].Contains("ArgumentNullException.ThrowIfNull(value);", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("handlePushNotification", "pushPayload", true)]
+    [InlineData("setSharingFilterForPartners", "partners", true)]
+    [InlineData("setDeepLinkTimeout", "timeout", false)]
+    [InlineData("stop", "shouldStop", false)]
+    [InlineData("setHost", "hostPrefixName", false)]
+    [InlineData("logAdRevenue", "additionalParameters", false)]
+    public void NullGuard_OverriddenParameters_FollowTheOverrideFlag(string rpc, string param, bool guarded)
+    {
+        using var h = new RpcCodegenHarness();
+        var output = h.Run(Count);
+        var content = FacadeFiles.Select(f => output[f]).Single(c => c.Contains($"InvokeAsync(\"{rpc}\"", StringComparison.Ordinal));
+        var method = MethodBody(content, rpc);
+
+        Assert.Contains($" {param}", method);
+        Assert.Equal(guarded, method.Contains($"ThrowIfNull({param});", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NullGuard_MultipleGuards_AreOneStatementPerLineInParameterOrder()
+    {
+        var files = Generate(RpcCodegenHarness.NewMethod(
+            "setWidgetPair",
+            Params(
+                """{"count":{"type":"integer"},"first":{"type":"string"},"second":{"type":"array","items":{"type":"string"}},"note":{"type":"string"}}""",
+                """["count","first","second"]""")));
+
+        Assert.Contains(
+            """
+                public Task SetWidgetPair(int count, string first, IEnumerable<string> second, string? note = null, CancellationToken cancellationToken = default)
+                {
+                    ArgumentNullException.ThrowIfNull(first);
+                    ArgumentNullException.ThrowIfNull(second);
+                    return _bridge.InvokeAsync("setWidgetPair", RpcJson.Object(("count", count), ("first", first), ("second", second), ("note", note)), cancellationToken);
+                }
+            """.ReplaceLineEndings(),
+            files[Sdk]);
+        Assert.DoesNotContain("ThrowIfNull(count)", files[Sdk], StringComparison.Ordinal);
+        Assert.DoesNotContain("ThrowIfNull(note)", files[Sdk], StringComparison.Ordinal);
     }
 
     [Theory]
@@ -203,15 +267,15 @@ public sealed class RpcCodegenTests
     }
 
     [Fact]
-    public void NewMethod_IsListedInExposedRpcMethodsWithItsFacade()
+    public void NewMethod_GetsFacadeTargetInExpectedClass()
     {
         var files = Generate(
             RpcCodegenHarness.NewMethod("getWidgetCount", result: """{"type":"string"}"""),
             RpcCodegenHarness.NewMethod("setWidgetChannel", iosWire: null));
 
-        var lines = Lines(files[Exposed]);
-        Assert.Contains("""        ["getWidgetCount"] = "AppsFlyerSdk.GetWidgetCount",""", lines);
-        Assert.Contains("""        ["setWidgetChannel"] = "AndroidApi.SetWidgetChannel",""", lines);
+        var targets = Facades(files).ToDictionary(f => f.Rpc, f => f.Target, StringComparer.Ordinal);
+        Assert.Equal("AppsFlyerSdk.GetWidgetCount", targets["getWidgetCount"]);
+        Assert.Equal("AndroidApi.SetWidgetChannel", targets["setWidgetChannel"]);
     }
 
     [Fact]
@@ -224,7 +288,6 @@ public sealed class RpcCodegenTests
         var files = h.Run();
 
         Assert.Contains("""            ["setWidgetDebugHooks"] = new MethodInfo(new PlatformRpc("setWidgetDebugHooks", EmptyMaps), new PlatformRpc("setWidgetDebugHooks", EmptyMaps)),""", Lines(files[Map]));
-        Assert.DoesNotContain("setWidgetDebugHooks", files[Exposed]);
         foreach (var file in FacadeFiles)
             Assert.DoesNotContain("SetWidgetDebugHooks(", files[file]);
     }
@@ -470,6 +533,15 @@ public sealed class RpcCodegenTests
     private static string Params(string properties, string required) =>
         $$"""{"type":"object","properties":{{properties}},"required":{{required}}}""";
 
+    private static string MethodBody(string content, string rpc)
+    {
+        var call = content.IndexOf($"InvokeAsync(\"{rpc}\"", StringComparison.Ordinal);
+        Assert.True(call >= 0, $"{rpc} not found");
+        var start = content.LastIndexOf("\n    p", call, StringComparison.Ordinal);
+        var internalStart = content.LastIndexOf("\n    internal ", call, StringComparison.Ordinal);
+        return content[Math.Max(start, internalStart)..call];
+    }
+
     private static string[] Lines(string content) => content.Split(Environment.NewLine);
 
     private static void AssertHeader(IReadOnlyDictionary<string, string> files, string version)
@@ -486,7 +558,7 @@ public sealed class RpcCodegenTests
             h.Methods.Add(m);
     }
 
-    // Target is "Class.Method", the same shape as ExposedRpcMethods.All values.
+    // Target is "Class.Method", the "Class.Method" shape as HandExposed values.
     private static List<(string Target, string Signature, string Rpc)> Facades(IReadOnlyDictionary<string, string> output)
     {
         var facades = new List<(string Target, string Signature, string Rpc)>();

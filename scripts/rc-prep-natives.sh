@@ -3,11 +3,10 @@
 # Empty env vars mean "leave current pin alone".
 #
 # Env (all optional):
-#   ANDROID_SDK     af-android-sdk version
+#   ANDROID_SDK     af-android-sdk version (af-android-sdk-base is resolved from its Maven Central POM)
 #   ANDROID_BRIDGE  af-android-plugin-bridge version
 #   IOS_LIB         AppsFlyerLib release tag (AppsFlyerFramework)
 #   IOS_RPC         AppsFlyerRPC release tag (appsflyer-apple-rpc)
-#   ANDROID_SDK_BASE  optional override; else resolved from the SDK POM on Maven Central
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +16,8 @@ GRADLE="native/android/shim/build.gradle.kts"
 ANDROID_CSPROJ="src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Android.csproj"
 VERSIONS_MD="native/ios/VERSIONS.md"
 FW="native/ios/frameworks"
+AF_TEAM_ID="6UQAD4B3U2"
+RPC_BRIDGE_SYMBOL="_OBJC_CLASS_\$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge"
 
 ver_ok() {
   [[ "$1" =~ ^[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z.+-]+)?$ ]]
@@ -46,11 +47,67 @@ bump_android() {
     -e "s|(Include=\"com\\.appsflyer:af-android-sdk-base\" Version=\")[^\"]+(\")|\1${base}\2|" \
     "$ANDROID_CSPROJ"
   rm -f "${ANDROID_CSPROJ}.bak"
+  # sed exits 0 even when a pattern matches nothing; fail loudly if any pin is missing.
+  local pin
+  for pin in "af-android-plugin-bridge:${bridge}\"" "af-android-sdk:${sdk}\""; do
+    grep -qF "$pin" "$GRADLE" || { echo "Pin not updated in $GRADLE: $pin" >&2; exit 1; }
+  done
+  for pin in \
+    "Include=\"com.appsflyer:af-android-plugin-bridge\" Version=\"${bridge}\"" \
+    "Include=\"com.appsflyer:af-android-sdk\" Version=\"${sdk}\"" \
+    "Include=\"com.appsflyer:af-android-sdk-base\" Version=\"${base}\""; do
+    grep -qF "$pin" "$ANDROID_CSPROJ" || { echo "Pin not updated in $ANDROID_CSPROJ: $pin" >&2; exit 1; }
+  done
   grep -n "af-android" "$GRADLE" "$ANDROID_CSPROJ"
 }
 
+# Frameworks must be Apple-signed by AppsFlyer's team (macOS only; codesign is absent on Linux).
+verify_ios_signature() {
+  local fw="$1" out
+  codesign --verify --strict \
+    -R "=anchor apple generic and certificate leaf[subject.OU] = \"${AF_TEAM_ID}\"" \
+    "$fw" || { echo "Invalid code signature or untrusted team: $fw" >&2; exit 1; }
+  out="$(codesign -dv --verbose=2 "$fw" 2>&1)"
+  grep -qxF "TeamIdentifier=${AF_TEAM_ID}" <<< "$out" || {
+    echo "Unexpected TeamIdentifier for $fw (want ${AF_TEAM_ID}):" >&2
+    grep '^TeamIdentifier=' <<< "$out" >&2 || true
+    exit 1
+  }
+}
+
+# The iOS binding registers this mangled Swift class name (see native/ios/VERSIONS.md).
+# If an RPC bump renames or drops it, the binding compiles but fails at runtime.
+verify_rpc_bridge_symbol() {
+  local xcfw="$1" bin syms found=0
+  command -v nm >/dev/null || {
+    echo "nm not available; cannot verify ${RPC_BRIDGE_SYMBOL}" >&2
+    exit 1
+  }
+  for bin in "$xcfw"/*/AppsFlyerRPC.framework/AppsFlyerRPC; do
+    [[ -f "$bin" ]] || continue
+    found=1
+    syms="$(nm -gU "$bin" 2>/dev/null || true)"
+    grep -qF "$RPC_BRIDGE_SYMBOL" <<< "$syms" || {
+      echo "Symbol ${RPC_BRIDGE_SYMBOL} missing in $bin; update the iOS binding before shipping this RPC version." >&2
+      exit 1
+    }
+  done
+  [[ "$found" == "1" ]] || { echo "No AppsFlyerRPC slice binaries found under $xcfw" >&2; exit 1; }
+}
+
+stage=""
+
 refresh_ios() {
   local lib_ver="$1" rpc_ver="$2"
+  command -v codesign >/dev/null || {
+    echo "codesign not available; cannot verify XCFramework signatures (run on macOS)." >&2
+    exit 1
+  }
+  command -v nm >/dev/null || {
+    echo "nm not available; cannot verify ${RPC_BRIDGE_SYMBOL}" >&2
+    exit 1
+  }
+
   echo "iOS frameworks -> Lib=$lib_ver RPC=$rpc_ver"
   mkdir -p "$FW/_zips"
   (
@@ -60,17 +117,29 @@ refresh_ios() {
     gh release download "$rpc_ver" --repo AppsFlyerSDK/appsflyer-apple-rpc \
       --pattern "AppsFlyerRPC-static.xcframework.zip" --clobber
   )
-  rm -rf "$FW/lib/AppsFlyerLib.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
-  unzip -q "$FW/_zips/AppsFlyerLib.xcframework.zip" -d "$FW/lib/"
-  unzip -q "$FW/_zips/AppsFlyerRPC-static.xcframework.zip" -d "$FW/rpc-static/"
-  # Some RPC zips unpack as AppsFlyerRPC-static.xcframework; product path is AppsFlyerRPC.xcframework.
-  if [[ ! -d "$FW/rpc-static/AppsFlyerRPC.xcframework" && -d "$FW/rpc-static/AppsFlyerRPC-static.xcframework" ]]; then
-    mv "$FW/rpc-static/AppsFlyerRPC-static.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
-  fi
-  test -d "$FW/lib/AppsFlyerLib.xcframework"
-  test -d "$FW/rpc-static/AppsFlyerRPC.xcframework"
 
-  # Refresh the pin table + download commands in VERSIONS.md (awk: portable vs BSD/GNU sed).
+  stage="$(mktemp -d)"
+  trap 'if [[ -n "${stage:-}" ]]; then rm -rf "$stage"; fi' EXIT
+  mkdir -p "$stage/lib" "$stage/rpc-static"
+  unzip -q "$FW/_zips/AppsFlyerLib.xcframework.zip" -d "$stage/lib/"
+  unzip -q "$FW/_zips/AppsFlyerRPC-static.xcframework.zip" -d "$stage/rpc-static/"
+  # Some RPC zips unpack as AppsFlyerRPC-static.xcframework; product path is AppsFlyerRPC.xcframework.
+  if [[ ! -d "$stage/rpc-static/AppsFlyerRPC.xcframework" && -d "$stage/rpc-static/AppsFlyerRPC-static.xcframework" ]]; then
+    mv "$stage/rpc-static/AppsFlyerRPC-static.xcframework" "$stage/rpc-static/AppsFlyerRPC.xcframework"
+  fi
+  test -d "$stage/lib/AppsFlyerLib.xcframework"
+  test -d "$stage/rpc-static/AppsFlyerRPC.xcframework"
+
+  verify_ios_signature "$stage/lib/AppsFlyerLib.xcframework"
+  verify_ios_signature "$stage/rpc-static/AppsFlyerRPC.xcframework"
+  verify_rpc_bridge_symbol "$stage/rpc-static/AppsFlyerRPC.xcframework"
+
+  mkdir -p "$FW/lib" "$FW/rpc-static"
+  rm -rf "$FW/lib/AppsFlyerLib.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
+  mv "$stage/lib/AppsFlyerLib.xcframework" "$FW/lib/AppsFlyerLib.xcframework"
+  mv "$stage/rpc-static/AppsFlyerRPC.xcframework" "$FW/rpc-static/AppsFlyerRPC.xcframework"
+
+  # Refresh the pin table in VERSIONS.md (awk: portable vs BSD/GNU sed).
   awk -v lib="$lib_ver" -v rpc="$rpc_ver" '
     /^\| AppsFlyerLib \|/ {
       printf "| AppsFlyerLib | %s | https://github.com/AppsFlyerSDK/AppsFlyerFramework/releases/tag/%s |\n", lib, lib
@@ -79,12 +148,6 @@ refresh_ios() {
     /^\| AppsFlyerRPC \|/ {
       printf "| AppsFlyerRPC | %s | https://github.com/AppsFlyerSDK/appsflyer-apple-rpc/releases/tag/%s |\n", rpc, rpc
       next
-    }
-    /gh release download .* --repo AppsFlyerSDK\/AppsFlyerFramework/ {
-      sub(/gh release download [^ ]+/, "gh release download " lib)
-    }
-    /gh release download .* --repo AppsFlyerSDK\/appsflyer-apple-rpc/ {
-      sub(/gh release download [^ ]+/, "gh release download " rpc)
     }
     { print }
   ' "$VERSIONS_MD" > "${VERSIONS_MD}.tmp"
@@ -96,7 +159,6 @@ ANDROID_SDK="${ANDROID_SDK:-}"
 ANDROID_BRIDGE="${ANDROID_BRIDGE:-}"
 IOS_LIB="${IOS_LIB:-}"
 IOS_RPC="${IOS_RPC:-}"
-ANDROID_SDK_BASE="${ANDROID_SDK_BASE:-}"
 
 if [[ -n "$ANDROID_SDK" || -n "$ANDROID_BRIDGE" ]]; then
   [[ -n "$ANDROID_SDK" && -n "$ANDROID_BRIDGE" ]] || {
@@ -105,12 +167,9 @@ if [[ -n "$ANDROID_SDK" || -n "$ANDROID_BRIDGE" ]]; then
   }
   ver_ok "$ANDROID_SDK" || { echo "Bad ANDROID_SDK: $ANDROID_SDK" >&2; exit 1; }
   ver_ok "$ANDROID_BRIDGE" || { echo "Bad ANDROID_BRIDGE: $ANDROID_BRIDGE" >&2; exit 1; }
-  if [[ -z "$ANDROID_SDK_BASE" ]]; then
-    ANDROID_SDK_BASE="$(resolve_sdk_base "$ANDROID_SDK")"
-  else
-    ver_ok "$ANDROID_SDK_BASE" || { echo "Bad ANDROID_SDK_BASE: $ANDROID_SDK_BASE" >&2; exit 1; }
-  fi
-  bump_android "$ANDROID_SDK" "$ANDROID_BRIDGE" "$ANDROID_SDK_BASE"
+  sdk_base="$(resolve_sdk_base "$ANDROID_SDK")"
+  ver_ok "$sdk_base" || { echo "Bad resolved af-android-sdk-base: $sdk_base" >&2; exit 1; }
+  bump_android "$ANDROID_SDK" "$ANDROID_BRIDGE" "$sdk_base"
 fi
 
 if [[ -n "$IOS_LIB" || -n "$IOS_RPC" ]]; then

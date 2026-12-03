@@ -26,6 +26,11 @@ on:
         required: false
         type: boolean
         default: false
+      allow_existing_nuget:
+        description: 'Allow publishing GitHub release when NuGet packages already exist on nuget.org (recovery mode)'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: production-release
@@ -69,8 +74,14 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$DRY_RUN" != "true" && "$GITHUB_REF_FULL" != "refs/heads/main" ]]; then
+            echo "::error::Production publish must be dispatched from main (got $GITHUB_REF_FULL); use dry_run=true for other refs"
+            exit 1
+          fi
           PROPS="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
           if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_VERSION" != "$PROPS" ]]; then
             echo "::error::Input version '$INPUT_VERSION' does not match Directory.Build.props '$PROPS'"
@@ -88,6 +99,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          ALLOW_EXISTING_NUGET: ${{ inputs.allow_existing_nuget && 'true' || 'false' }}
         run: |
           set -euo pipefail
           fail_or_warn() { if [[ "$DRY_RUN" == "true" ]]; then echo "::warning::$1 (continuing: dry run)"; else echo "::error::$1"; exit 1; fi; }
@@ -96,14 +108,21 @@ jobs:
             fail_or_warn "Tag $VERSION already exists"
           fi
 
-          code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/appsflyer.maui/index.json")"
-          case "$code" in
-            200) if jq -e --arg v "$VERSION" '.versions | index($v)' /tmp/nuget-index.json >/dev/null; then
-                   fail_or_warn "AppsFlyer.Maui $VERSION is already on nuget.org"
-                 fi ;;
-            404) ;;
-            *) echo "::error::nuget.org returned HTTP $code"; exit 1 ;;
-          esac
+          VER_LC="$(tr '[:upper:]' '[:lower:]' <<<"$VERSION")"
+          for id in appsflyer.maui.bindings.android appsflyer.maui.bindings.ios appsflyer.maui; do
+            code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/index.json")"
+            case "$code" in
+              200) if jq -e --arg v "$VER_LC" '.versions | index($v)' /tmp/nuget-index.json >/dev/null; then
+                     if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
+                       echo "::warning::$id $VERSION is already on nuget.org (continuing: allow_existing_nuget recovery mode)"
+                     else
+                       fail_or_warn "$id $VERSION is already on nuget.org"
+                     fi
+                   fi ;;
+              404) ;;
+              *) echo "::error::nuget.org returned HTTP $code for $id"; exit 1 ;;
+            esac
+          done
           echo "Tag and nuget.org checks passed for $VERSION"
 
   publish-to-nuget:
@@ -114,76 +133,21 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      VERSION: ${{ needs.validate-release.outputs.version }}
-      DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           ref: ${{ needs.validate-release.outputs.ref }}
 
-      - name: Select Xcode 26
-        run: bash scripts/select-xcode26.sh
-
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - name: Pack and publish to nuget.org
+        uses: ./.github/actions/pack-and-push
         with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: global.json
-
-      - name: Install workloads
-        run: dotnet workload install android ios maui
-
-      - name: Pack
-        run: |
-          set -euo pipefail
-          OUT=artifacts/nuget
-          rm -rf "$OUT" && mkdir -p "$OUT"
-          for proj in \
-            src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Android.csproj \
-            src/AppsFlyer.Maui.Bindings.iOS/AppsFlyer.Maui.Bindings.iOS.csproj \
-            src/AppsFlyer.Maui/AppsFlyer.Maui.csproj; do
-            dotnet pack "$proj" -c Release -o "$OUT" -p:ContinuousIntegrationBuild=true
-          done
-          for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
-            test -f "$OUT/$id.$VERSION.nupkg" || { echo "::error::Missing $OUT/$id.$VERSION.nupkg"; ls -la "$OUT"; exit 1; }
-          done
-          ls -la "$OUT"
-
-      - name: Upload packages
-        uses: actions/upload-artifact@v6
-        with:
-          name: nupkgs-${{ needs.validate-release.outputs.version }}
-          path: artifacts/nuget/
-          if-no-files-found: error
-          retention-days: 90
-
-      # Trusted Publishing: OIDC → short-lived API key (no long-lived NUGET_API_KEY).
-      - name: NuGet login (OIDC)
-        if: env.DRY_RUN != 'true'
-        id: nuget-login
-        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
-        with:
-          user: ${{ secrets.NUGET_USER }}
-
-      - name: Push to nuget.org
-        if: env.DRY_RUN != 'true'
-        env:
-          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$NUGET_API_KEY" ]]; then echo "::error::NuGet OIDC login did not return an API key"; exit 1; fi
-          for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
-            dotnet nuget push "artifacts/nuget/$id.$VERSION.nupkg" \
-              --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
-          done
+          version: ${{ needs.validate-release.outputs.version }}
+          artifact_name: nupkgs-${{ needs.validate-release.outputs.version }}
+          retention_days: '90'
+          dry_run: ${{ needs.validate-release.outputs.is_dry_run }}
+          nuget_user: ${{ secrets.NUGET_USER }}
+          allow_existing_nuget: ${{ inputs.allow_existing_nuget && 'true' || 'false' }}
 
   create-github-release:
     name: Create GitHub release
@@ -231,7 +195,7 @@ jobs:
           cat release_notes.md
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ needs.validate-release.outputs.version }}
           target_commitish: ${{ needs.validate-release.outputs.ref }}
@@ -239,23 +203,31 @@ jobs:
           body_path: release_notes.md
           make_latest: 'true'
 
+  # Summary + Slack notification (CI_SLACK_HOOK matches RN; format matches #mobile_releases bots).
   release-summary:
-    name: Release summary
+    name: Release summary & notify
     needs: [validate-release, publish-to-nuget, create-github-release]
     if: always() && needs.validate-release.result != 'skipped'
     runs-on: ubuntu-latest
-    outputs:
-      ok: ${{ steps.summary.outputs.ok }}
+    env:
+      VERSION: ${{ needs.validate-release.outputs.version }}
+      DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
+      VALIDATE: ${{ needs.validate-release.result }}
+      PUBLISH: ${{ needs.publish-to-nuget.result }}
+      RELEASE: ${{ needs.create-github-release.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      REPO: ${{ github.repository }}
+      ANDROID_SDK: ${{ needs.validate-release.outputs.android_sdk }}
+      ANDROID_BRIDGE: ${{ needs.validate-release.outputs.android_bridge }}
+      IOS_LIB: ${{ needs.validate-release.outputs.ios_lib }}
+      IOS_RPC: ${{ needs.validate-release.outputs.ios_rpc }}
     steps:
-      - name: Display release summary
+      - name: Write release summary & build Slack message
         id: summary
         env:
-          VERSION: ${{ needs.validate-release.outputs.version }}
-          DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
-          VALIDATE: ${{ needs.validate-release.result }}
-          PUBLISH: ${{ needs.publish-to-nuget.result }}
-          RELEASE: ${{ needs.create-github-release.result }}
+          CI_SLACK_HOOK: ${{ secrets.CI_SLACK_HOOK }}
         run: |
+          set -euo pipefail
           {
             echo "## Production release $VERSION (dry_run=$DRY_RUN)"
             echo ""
@@ -267,46 +239,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
+          OK=false
           if [[ "$DRY_RUN" == "true" ]]; then
-            if [[ "$VALIDATE" == "success" && "$PUBLISH" == "success" ]]; then
-              echo "ok=true" >> "$GITHUB_OUTPUT"
-              echo "Dry run: packed only"; exit 0
-            fi
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            exit 1
+            [[ "$VALIDATE" == "success" && "$PUBLISH" == "success" ]] && OK=true
+          else
+            [[ "$VALIDATE" == "success" && "$PUBLISH" == "success" && "$RELEASE" == "success" ]] && OK=true
           fi
-          if [[ "$VALIDATE" == "success" && "$PUBLISH" == "success" && "$RELEASE" == "success" ]]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-            echo "Production release $VERSION completed"
-            exit 0
+          echo "ok=$OK" >> "$GITHUB_OUTPUT"
+          if [[ -n "${CI_SLACK_HOOK:-}" ]]; then
+            echo "has_slack_hook=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_slack_hook=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "ok=false" >> "$GITHUB_OUTPUT"
-          echo "::error::Production release failed"
-          exit 1
 
-  notify-team:
-    name: Notify Slack
-    needs: [validate-release, publish-to-nuget, create-github-release, release-summary]
-    if: always() && needs.validate-release.result != 'skipped'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Build Slack message
-        id: msg
-        env:
-          OK: ${{ needs.release-summary.outputs.ok }}
-          DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
-          VERSION: ${{ needs.validate-release.outputs.version }}
-          VALIDATE: ${{ needs.validate-release.result }}
-          PUBLISH: ${{ needs.publish-to-nuget.result }}
-          RELEASE: ${{ needs.create-github-release.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          REPO: ${{ github.repository }}
-          ANDROID_SDK: ${{ needs.validate-release.outputs.android_sdk }}
-          ANDROID_BRIDGE: ${{ needs.validate-release.outputs.android_bridge }}
-          IOS_LIB: ${{ needs.validate-release.outputs.ios_lib }}
-          IOS_RPC: ${{ needs.validate-release.outputs.ios_rpc }}
-        run: |
-          set -euo pipefail
           FENCE=":dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet:"
           VER="${VERSION:-unknown}"
           {
@@ -329,7 +274,7 @@ jobs:
                 echo ""
                 echo "*Sources:*"
                 echo ":github: Tree: <https://github.com/$REPO/tree/main>"
-                echo ":github: Release: <https://github.com/$REPO/releases/tag/v$VER>"
+                echo ":github: Release: <https://github.com/$REPO/releases/tag/$VER>"
                 echo ":github: Run: <$RUN_URL>"
                 echo ":nuget: <https://www.nuget.org/packages/AppsFlyer.Maui/$VER>"
               fi
@@ -365,12 +310,27 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Send Slack notification
-        uses: slackapi/slack-github-action@v3
+        if: steps.summary.outputs.has_slack_hook == 'true'
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": ${{ toJSON(steps.msg.outputs.text) }}
+              "text": ${{ toJSON(steps.summary.outputs.text) }}
             }
+
+      - name: Enforce release status
+        env:
+          OK: ${{ steps.summary.outputs.ok }}
+        run: |
+          if [[ "$OK" != "true" ]]; then
+            echo "::error::Production release failed"
+            exit 1
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "Dry run: packed only"
+          else
+            echo "Production release $VERSION completed"
+          fi

@@ -10,6 +10,7 @@ public sealed partial class IosApi
 {
     internal Task ContinueUserActivity(string url, string? activityType = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(url);
         return _bridge.InvokeAsync("continueUserActivity", RpcJson.Object(("url", url), ("activityType", activityType)), cancellationToken);
     }
 
@@ -20,16 +21,19 @@ public sealed partial class IosApi
 
     internal Task HandleOpenUrl(string url, IReadOnlyDictionary<string, object?>? options = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(url);
         return _bridge.InvokeAsync("handleOpenUrl", RpcJson.Object(("url", url), ("options", options)), cancellationToken);
     }
 
     public Task HandlePushNotification(IReadOnlyDictionary<string, JsonElement> pushPayload, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(pushPayload);
         return _bridge.InvokeAsync("handlePushNotification", RpcJson.Object(("pushPayload", pushPayload)), cancellationToken);
     }
 
     public Task SetCurrentDeviceLanguage(string language, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(language);
         return _bridge.InvokeAsync("setCurrentDeviceLanguage", RpcJson.Object(("language", language)), cancellationToken);
     }
 

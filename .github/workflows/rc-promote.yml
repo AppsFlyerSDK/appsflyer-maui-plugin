@@ -10,10 +10,6 @@ on:
     branches:
       - main
 
-concurrency:
-  group: rc-promote-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -23,6 +19,10 @@ env:
 jobs:
   prepare-for-production:
     name: Prepare release for production
+    # Job-level: unrelated `labeled` events skip this job and never cancel a promote mid-flight.
+    concurrency:
+      group: rc-promote-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     # Same-repo only: fork PRs get a read-only token and are never release branches.
     if: >-
       github.event.label.name == 'pass QA ready for deploy' &&
@@ -77,7 +77,7 @@ jobs:
       - name: Checkout release branch
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
       - name: Compute production version
@@ -124,13 +124,15 @@ jobs:
         env:
           VERSION: ${{ steps.compute-version.outputs.version }}
           CURRENT: ${{ steps.compute-version.outputs.current_version }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
           git add Directory.Build.props README.md CHANGELOG.md
           git commit -m "chore: prepare production release $VERSION (from $CURRENT)"
-          git push
+          git push --force-with-lease="refs/heads/$BRANCH:$EXPECTED_SHA" origin "HEAD:refs/heads/$BRANCH"
           echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # Version-strip commit moves PR head past the smoke SHA; re-post success on the new HEAD.
@@ -187,12 +189,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send Slack failure notification
-        uses: slackapi/slack-github-action@v3
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
         continue-on-error: true
         with:
           webhook: ${{ secrets.CI_SLACK_HOOK }}
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": "<!here>\n:warning: *MAUI promote-release blocked*\n\nPR: ${{ github.event.pull_request.html_url }}\nBranch: ${{ github.event.pull_request.head.ref }}\n\nThe promote workflow could not prepare the release branch for production. Common causes:\n• `rc-smoke/nuget.org` is missing or red on the PR head SHA — bump to `rcN+1` and rerun RC-release.\n• The version-strip push was rejected (branch protection or stale ref).\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              "text": ${{ toJSON(format('<!here>{0}:warning: *MAUI promote-release blocked*{0}{0}PR: {1}{0}Branch: {2}{0}{0}The promote workflow could not prepare the release branch for production. Common causes:{0}• `rc-smoke/nuget.org` is missing or red on the PR head SHA, or a commit landed after smoke; bump to `rcN+1` and rerun RC-release.{0}• The version-strip push was rejected (branch protection or stale ref).{0}{0}Run: {3}/{4}/actions/runs/{5}', fromJSON('"\n"'), github.event.pull_request.html_url, github.event.pull_request.head.ref, github.server_url, github.repository, github.run_id)) }}
             }

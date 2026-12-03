@@ -2,6 +2,7 @@
 using AppTrackingTransparency;
 using Microsoft.Maui.ApplicationModel;
 #endif
+using AppsFlyer.Maui.Samples.Shared;
 
 namespace AppsFlyer.Maui.Samples.AppsFlyerTestApp;
 
@@ -71,7 +72,7 @@ internal static class TestAppRunner
 
                 try
                 {
-                    await StartAfterAttAsync(sdk).ConfigureAwait(false);
+                    await StartAfterAttAsync(sdk);
                     Log("Start ok");
                     started.TrySetResult();
                 }
@@ -90,54 +91,53 @@ internal static class TestAppRunner
             try
             {
                 // Deep-link before Init. Conversion/session listeners after Init (iOS throws if earlier).
-                await sdk.RegisterDeepLinkListener().ConfigureAwait(false);
+                await sdk.RegisterDeepLinkListener();
                 Log("RegisterDeepLinkListener ok");
 
                 var devKey = ResolveDevKey();
 #if IOS
-                await sdk.Init(devKey, ResolveAppleAppId()).ConfigureAwait(true);
+                await sdk.Init(devKey, ResolveAppleAppId());
 #else
-                await sdk.Init(devKey).ConfigureAwait(true);
+                await sdk.Init(devKey);
 #endif
                 Log("Init ok");
                 Smoke("step=init ok");
 
                 if (!SmokeMode || Environment.GetEnvironmentVariable("AF_SMOKE_DEBUG") == "1")
-                    await sdk.SetDebug(true).ConfigureAwait(false);
-                await sdk.SetAppInviteOneLink(ShopInviteOneLinkId).ConfigureAwait(false);
-                await sdk.SetCurrencyCode("USD").ConfigureAwait(false);
-                await sdk.SetCustomerUserId("maui-shop-demo-user").ConfigureAwait(false);
+                    await sdk.SetDebug(true);
+                await sdk.SetAppInviteOneLink(ShopInviteOneLinkId);
+                await sdk.SetCurrencyCode("USD");
+                await sdk.SetCustomerUserId("maui-shop-demo-user");
 #if IOS
-                await sdk.iOS.SetCurrentDeviceLanguage("EN").ConfigureAwait(false);
+                await sdk.iOS.SetCurrentDeviceLanguage("EN");
 #endif
                 Log("shop config ok (OneLink/currency/CUID)");
 
-                await sdk.RegisterConversionListener().ConfigureAwait(false);
-                await sdk.RegisterSessionReadyListener().ConfigureAwait(false);
+                await sdk.RegisterConversionListener();
+                await sdk.RegisterSessionReadyListener();
                 Log("listeners ok");
 
-                var readyCompleted = await Task.WhenAny(sessionReady.Task, Task.Delay(TimeSpan.FromSeconds(15)))
-                    .ConfigureAwait(false);
+                var readyCompleted = await Task.WhenAny(sessionReady.Task, Task.Delay(TimeSpan.FromSeconds(15)));
                 if (readyCompleted != sessionReady.Task && Interlocked.CompareExchange(ref startInvoked, 1, 0) == 0)
                 {
                     sdk.SessionReady -= OnSessionReady;
                     Log("SessionReady timed out; calling Start explicitly");
-                    await StartAfterAttAsync(sdk).ConfigureAwait(false);
+                    await StartAfterAttAsync(sdk);
                     started.TrySetResult();
                 }
                 else
                 {
-                    await started.Task.ConfigureAwait(false);
+                    await started.Task;
                 }
                 Smoke("step=start ok");
 
-                var version = await sdk.GetSdkVersion().ConfigureAwait(false);
+                var version = await sdk.GetSdkVersion();
                 Log($"GetSdkVersion → {version}");
                 if (SmokeMode && string.IsNullOrWhiteSpace(version))
                     throw new InvalidOperationException("GetSdkVersion returned empty");
                 Smoke($"step=sdkVersion ok value={version}");
 
-                var uid = await sdk.GetAppsFlyerUID().ConfigureAwait(false);
+                var uid = await sdk.GetAppsFlyerUID();
                 Log("uid ok");
                 if (SmokeMode && string.IsNullOrWhiteSpace(uid))
                     throw new InvalidOperationException("GetAppsFlyerUID returned empty");
@@ -152,26 +152,23 @@ internal static class TestAppRunner
                         {
                             ["customParam1"] = "value1",
                             ["customParam2"] = "value2",
-                        })
-                    .ConfigureAwait(false);
+                        });
                 Log("LogAdRevenue ok");
                 Smoke("step=logAdRevenue ok");
 
                 await sdk.LogEvent(
                         "af_maui_acceptance",
-                        new Dictionary<string, object?> { ["af_source"] = "acceptance" })
-                    .ConfigureAwait(false);
+                        new Dictionary<string, object?> { ["af_source"] = "acceptance" });
                 Log("LogEvent ok");
                 Smoke("step=logEvent ok");
 
-                var conversionDone = await Task.WhenAny(conversionSeen.Task, Task.Delay(TimeSpan.FromSeconds(20)))
-                    .ConfigureAwait(false);
+                var conversionDone = await Task.WhenAny(conversionSeen.Task, Task.Delay(TimeSpan.FromSeconds(20)));
                 if (conversionDone != conversionSeen.Task)
                     Log("conversion callback timed out");
 
                 if (SmokeMode)
                 {
-                    var eventName = await firstEvent.Task.ConfigureAwait(false);
+                    var eventName = await firstEvent.Task;
                     Smoke($"step=event ok name={eventName}");
                     SmokeResult("PASS");
                 }
@@ -208,22 +205,22 @@ internal static class TestAppRunner
             var status = ATTrackingManager.TrackingAuthorizationStatus;
             if (!SmokeMode && status == ATTrackingManagerAuthorizationStatus.NotDetermined)
             {
-                status = await ATTrackingManager.RequestTrackingAuthorizationAsync().ConfigureAwait(true);
+                status = await ATTrackingManager.RequestTrackingAuthorizationAsync();
             }
 
             Log($"ATT → {status}");
-        }).ConfigureAwait(false);
+        });
 #endif
-        await sdk.Start().WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        await sdk.Start().WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    // AF_* env for smoke/CI; SampleEnv for local UI / Android adb.
+    // AF_* env for smoke/CI; QaEnv for local UI / Android adb.
     static string ResolveDevKey() =>
-        Environment.GetEnvironmentVariable("AF_DEV_KEY") is { Length: > 0 } key ? key : SampleEnv.DevKey;
+        Environment.GetEnvironmentVariable("AF_DEV_KEY") is { Length: > 0 } key ? key : QaEnv.DevKey;
 
 #if IOS
     static string ResolveAppleAppId() =>
-        Environment.GetEnvironmentVariable("AF_APPLE_APP_ID") is { Length: > 0 } id ? id : SampleEnv.AppleAppId;
+        Environment.GetEnvironmentVariable("AF_APPLE_APP_ID") is { Length: > 0 } id ? id : QaEnv.AppId;
 #endif
 
     static void Smoke(string message)

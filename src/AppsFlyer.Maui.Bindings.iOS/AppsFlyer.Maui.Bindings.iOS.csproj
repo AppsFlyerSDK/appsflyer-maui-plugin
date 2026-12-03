@@ -7,7 +7,6 @@
     <IsBindingProject>true</IsBindingProject>
     <!-- AppsFlyerRPC uses Swift actors (AFRPCHandlerStateActor); concurrency runtime is OS-provided from iOS 15. -->
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
-    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,7 +22,19 @@
       <SmartLink>False</SmartLink>
       <ForceLoad>True</ForceLoad>
       <IsCxx>true</IsCxx>
-      <LinkerFlags>-ObjC</LinkerFlags>
+      <LinkWithSwiftSystemLibraries>true</LinkWithSwiftSystemLibraries>
+      <!-- WARNING: the "-u" symbol below is a Swift-mangled ObjC class name, not a stable ObjC name.
+           It comes from SWIFT_CLASS("_TtC12AppsFlyerRPC18AppsFlyerRPCBridge") in
+           AppsFlyerRPC-Swift.h (the class has no @objc(Name) alias). The mangling encodes the module
+           name (12 = len("AppsFlyerRPC")) and class name (18 = len("AppsFlyerRPCBridge")), so renaming
+           either one in the native RPC framework changes the symbol.
+           If it stops matching, the app link fails with an undefined symbol error (or, if the flag is
+           dropped, the bridge class can be dead-stripped and fail at runtime).
+           On every AppsFlyerRPC.xcframework bump, verify the symbol still exists in each slice, e.g.
+             nm -gU AppsFlyerRPC.framework/AppsFlyerRPC | grep 'OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge'
+           and update the name here if the module or class was renamed. The automated nm check lives
+           in the rc-prep tooling. -->
+      <LinkerFlags>-ObjC -u _OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge</LinkerFlags>
     </NativeReference>
   </ItemGroup>
 

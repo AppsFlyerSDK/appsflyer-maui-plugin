@@ -11,6 +11,8 @@ public sealed partial class AppsFlyerSdk
 {
     private readonly RpcBridge _bridge;
     private readonly object _initGate = new();
+    private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task _lifecycleTail;
     private Task? _initTask;
     private string? _initDevKey;
     private string? _initAppId;
@@ -23,6 +25,7 @@ public sealed partial class AppsFlyerSdk
     internal AppsFlyerSdk(RpcBridge bridge)
     {
         _bridge = bridge;
+        _lifecycleTail = _initialized.Task;
         // Both platform facades are always constructed (never null); calls throw on the wrong OS.
 #pragma warning disable CA1416
         Android = new AndroidApi(_bridge);
@@ -78,6 +81,11 @@ public sealed partial class AppsFlyerSdk
     /// Idempotent init. Retries after failure. Sends setPluginInfo then init.
     /// Does not register conversion / deep-link / session-ready listeners — call those explicitly.
     /// </summary>
+    /// <remarks>
+    /// Lifecycle RPCs (launch data, deep links) queued by <c>UseAppsFlyer()</c> run in call order only after the first
+    /// successful Init. If Init is never called they never run; if it fails they keep waiting and a successful retry
+    /// releases them.
+    /// </remarks>
     public Task Init(string devKey, string? appId = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(devKey);
@@ -118,6 +126,42 @@ public sealed partial class AppsFlyerSdk
             ("appId", RpcBridge.CurrentPlatform == "ios" ? appId : null));
 
         await _bridge.InvokeAsync("init", initParams).ConfigureAwait(false);
+        _initialized.TrySetResult();
+    }
+
+    /// <summary>
+    /// Runs lifecycle RPCs in call order, none before the first successful <see cref="Init"/>;
+    /// native drops launch / deep-link data that arrives before init.
+    /// Calls made before init succeeds wait in order. A failed <see cref="Init"/> leaves them waiting, and a
+    /// successful retry releases them.
+    /// </summary>
+    internal Task RunAfterInit(Func<Task> action)
+    {
+        Task previous;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Only the tail swap runs under the lock; caller code never does.
+        lock (_initGate)
+        {
+            previous = _lifecycleTail;
+            _lifecycleTail = done.Task;
+        }
+
+        return RunAndSignal(previous, action, done);
+
+        static async Task RunAndSignal(Task previous, Func<Task> action, TaskCompletionSource done)
+        {
+            try
+            {
+                await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await action().ConfigureAwait(false);
+            }
+            finally
+            {
+                // The tail never faults, so one failed action cannot block the next.
+                done.TrySetResult();
+            }
+        }
     }
 
     public async Task<string?> GenerateInviteLink(
@@ -137,7 +181,7 @@ public sealed partial class AppsFlyerSdk
 
         var map = RpcJson.Object(
             ("parameters", parameters),
-            ("awaitResponse", RpcBridge.CurrentPlatform == "android" ? true : null));
+            ("awaitResponse", true));
 
         var envelope = await _bridge.InvokeAsync("generateInviteLink", map, cancellationToken).ConfigureAwait(false);
         return RpcBridge.ReadString(envelope);
@@ -156,11 +200,11 @@ public sealed partial class AppsFlyerSdk
             cancellationToken);
     }
 
-    public Task SetDisableAdvertisingIdentifiers(bool disable, CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("setDisableAdvertisingIdentifiers", RpcJson.Object(("disable", disable)), cancellationToken);
-
-    public Task UpdateUninstallToken(string token, CancellationToken cancellationToken = default) =>
-        _bridge.InvokeAsync("updateServerUninstallToken", RpcJson.Object(("token", token)), cancellationToken);
+    public Task UpdateUninstallToken(string token, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        return _bridge.InvokeAsync("updateServerUninstallToken", RpcJson.Object(("token", token)), cancellationToken);
+    }
 
     public async Task<JsonElement> ValidateAndLogInAppPurchase(
         PurchaseDetails purchase,
@@ -207,8 +251,9 @@ public sealed partial class AppsFlyerSdk
 
     private static string ResolvePluginVersion() =>
         typeof(AppsFlyerSdk).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
-            .InformationalVersion.Split('+')[0];
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+        ?? typeof(AppsFlyerSdk).Assembly.GetName().Version?.ToString()
+        ?? "0.0.0";
 
     private sealed class ReplayEvent<T>
         where T : EventArgs
@@ -217,7 +262,6 @@ public sealed partial class AppsFlyerSdk
         private EventHandler<T>? _handler;
         private T? _missed;
 
-        /// <summary>Subscribes and returns the missed payload if this is the first subscriber.</summary>
         public T? Add(EventHandler<T>? value)
         {
             if (value is null)
@@ -242,7 +286,6 @@ public sealed partial class AppsFlyerSdk
                 _handler -= value;
         }
 
-        /// <summary>Returns the current handlers, or keeps <paramref name="args"/> for replay when there are none.</summary>
         public EventHandler<T>? HandlerOrBuffer(T args)
         {
             lock (_gate)

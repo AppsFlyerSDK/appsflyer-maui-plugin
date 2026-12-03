@@ -30,7 +30,7 @@ static class ShopAnalytics
     {
         try
         {
-            await AppsFlyerSdk.Default.LogEvent(eventName, values).ConfigureAwait(false);
+            await AppsFlyerSdk.Default.LogEvent(eventName, values);
         }
         catch (Exception ex)
         {

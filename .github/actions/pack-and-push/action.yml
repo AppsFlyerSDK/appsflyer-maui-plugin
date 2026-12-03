@@ -1,0 +1,156 @@
+name: Pack and push NuGet packages
+description: >-
+  Select Xcode 26, install Java/.NET/MAUI workloads, verify Directory.Build.props version,
+  pack the three AppsFlyer.Maui packages, upload artifacts, and optionally push to nuget.org
+  via Trusted Publishing (OIDC).
+
+inputs:
+  version:
+    description: Expected package version (must match Directory.Build.props)
+    required: true
+  artifact_name:
+    description: Artifact name for actions/upload-artifact
+    required: true
+  retention_days:
+    description: Artifact retention in days
+    required: false
+    default: '30'
+  dry_run:
+    description: When 'true', pack and upload artifacts only without pushing to nuget.org
+    required: false
+    default: 'true'
+  nuget_user:
+    description: nuget.org username for Trusted Publishing (OIDC)
+    required: false
+    default: ''
+  allow_existing_nuget:
+    description: >-
+      When 'true', verify any already-published packages match local build contents
+      before pushing (recovery mode). Pushes always use --skip-duplicate.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode 26
+      shell: bash
+      run: bash scripts/select-xcode26.sh
+
+    - name: Setup Java
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '17'
+        cache: gradle
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        global-json-file: global.json
+
+    - name: Install workloads
+      shell: bash
+      run: dotnet workload install android ios maui
+
+    - name: Verify Directory.Build.props version
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        ACTUAL="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
+        if [[ "$ACTUAL" != "$VERSION" ]]; then
+          echo "::error::Directory.Build.props has '$ACTUAL', expected '$VERSION'"
+          exit 1
+        fi
+
+    - name: Pack
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        OUT=artifacts/nuget
+        rm -rf "$OUT" && mkdir -p "$OUT"
+        for proj in \
+          src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Android.csproj \
+          src/AppsFlyer.Maui.Bindings.iOS/AppsFlyer.Maui.Bindings.iOS.csproj \
+          src/AppsFlyer.Maui/AppsFlyer.Maui.csproj; do
+          dotnet pack "$proj" -c Release -o "$OUT" -p:ContinuousIntegrationBuild=true
+        done
+        for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
+          test -f "$OUT/$id.$VERSION.nupkg" || { echo "::error::Missing $OUT/$id.$VERSION.nupkg"; ls -la "$OUT"; exit 1; }
+        done
+        ls -la "$OUT"
+
+    - name: Upload packages
+      uses: actions/upload-artifact@v6
+      with:
+        name: ${{ inputs.artifact_name }}
+        path: artifacts/nuget/
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention_days }}
+
+    - name: Dry run - skipping push
+      if: inputs.dry_run == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: echo "dry_run=true; not pushing $VERSION to nuget.org."
+
+    # Trusted Publishing: OIDC -> short-lived API key (no long-lived NUGET_API_KEY).
+    # Calling job must grant `id-token: write` so job_workflow_ref stays pinned to that workflow.
+    - name: NuGet login (OIDC)
+      if: inputs.dry_run != 'true'
+      id: nuget-login
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+      with:
+        user: ${{ inputs.nuget_user }}
+
+    - name: Push to nuget.org
+      if: inputs.dry_run != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        ALLOW_EXISTING_NUGET: ${{ inputs.allow_existing_nuget }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$NUGET_API_KEY" ]]; then echo "::error::NuGet OIDC login did not return an API key"; exit 1; fi
+
+        # Recovery mode: published packages must match this build. nuget.org adds .signature.p7s,
+        # so compare per-file hashes of the package contents without it, not the raw .nupkg bytes.
+        if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
+          tree_hashes() { (cd "$1" && find . -type f ! -name '.signature.p7s' -print0 | sort -z | xargs -0 shasum -a 512); }
+          VER_LC="$(tr '[:upper:]' '[:lower:]' <<<"$VERSION")"
+          for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
+            id_lc="$(tr '[:upper:]' '[:lower:]' <<<"$id")"
+            remote_pkg="$RUNNER_TEMP/remote-$id.nupkg"
+            code="$(curl -sS -o "$remote_pkg" -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id_lc/$VER_LC/$id_lc.$VER_LC.nupkg")"
+            case "$code" in
+              200) ;;
+              404) echo "$id $VERSION not on nuget.org yet; will push."; continue ;;
+              *) echo "::error::nuget.org returned HTTP $code for $id $VERSION"; exit 1 ;;
+            esac
+            rm -rf "$RUNNER_TEMP/local-x" "$RUNNER_TEMP/remote-x" "$RUNNER_TEMP/local.sha" "$RUNNER_TEMP/remote.sha"
+            unzip -q "artifacts/nuget/$id.$VERSION.nupkg" -d "$RUNNER_TEMP/local-x"
+            unzip -q "$remote_pkg" -d "$RUNNER_TEMP/remote-x"
+            tree_hashes "$RUNNER_TEMP/local-x" > "$RUNNER_TEMP/local.sha"
+            tree_hashes "$RUNNER_TEMP/remote-x" > "$RUNNER_TEMP/remote.sha"
+            test -s "$RUNNER_TEMP/local.sha"
+            test -s "$RUNNER_TEMP/remote.sha"
+            if ! diff "$RUNNER_TEMP/local.sha" "$RUNNER_TEMP/remote.sha"; then
+              echo "::error::$id $VERSION built in this run differs from the package published on nuget.org"
+              exit 1
+            fi
+            echo "$id $VERSION matches the published package."
+          done
+        fi
+
+        # Fresh dispatches already fail validation on an existing version, so a duplicate here means
+        # "Re-run failed jobs" after a partial publish (same commit): skip what's live, push the rest.
+        for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
+          dotnet nuget push "artifacts/nuget/$id.$VERSION.nupkg" \
+            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        done

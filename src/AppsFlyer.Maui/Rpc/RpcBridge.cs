@@ -167,48 +167,52 @@ internal sealed class RpcBridge
         try
         {
             using var doc = JsonDocument.Parse(eventJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("event", out var ev) &&
-                ev.ValueKind == JsonValueKind.String)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("event", out var ev) ||
+                ev.ValueKind != JsonValueKind.String)
             {
-                doc.RootElement.TryGetProperty("data", out var data);
-                switch (ev.GetString())
-                {
-                    case "onConversionDataSuccess":
-                        ConversionDataSuccess?.Invoke(new ConversionDataEventArgs(RpcJson.ToDictionary(data)));
-                        break;
-                    case "onConversionDataFail":
-                        ConversionDataFail?.Invoke(ParseConversionFail(data));
-                        break;
-                    case "onDeepLinking": // Android
-                    case "onDeepLinkReceived": // iOS (callbackMappings.ios.onDeepLinking)
-                        DeepLinkReceived?.Invoke(new DeepLinkEventArgs(DeepLink.ParseEventData(data)));
-                        break;
-                    case "onSessionReady":
-                        SessionReady?.Invoke(new SessionReadyEventArgs());
-                        break;
-                }
+                // Never log payload values.
+                Logger.LogWarning("AppsFlyer dropped native event without a string 'event' name");
+                return;
+            }
+
+            // Missing / non-object data stays default (Undefined); the parsers below treat that as empty.
+            doc.RootElement.TryGetProperty("data", out var data);
+            var eventName = ev.GetString();
+            switch (eventName)
+            {
+                case "onConversionDataSuccess":
+                    ConversionDataSuccess?.Invoke(new ConversionDataEventArgs(RpcJson.ToDictionary(data)));
+                    break;
+                case "onConversionDataFail":
+                    ConversionDataFail?.Invoke(ParseConversionFail(data));
+                    break;
+                case "onDeepLinking": // Android
+                case "onDeepLinkReceived": // iOS (callbackMappings.ios.onDeepLinking)
+                    DeepLinkReceived?.Invoke(new DeepLinkEventArgs(DeepLink.ParseEventData(data)));
+                    break;
+                case "onSessionReady":
+                    SessionReady?.Invoke(new SessionReadyEventArgs());
+                    break;
+                default:
+                    Logger.LogWarning("AppsFlyer dropped unknown native event {EventName}", eventName);
+                    break;
             }
         }
         catch (JsonException)
         {
-            // Ignore malformed native event JSON.
+            // Never log payload values.
+            Logger.LogWarning("AppsFlyer dropped malformed native event JSON");
+        }
+        catch (Exception ex)
+        {
+            // Native callback thread: nothing may escape. Type only; messages could echo payload values.
+            Logger.LogWarning("AppsFlyer dropped native event after {ExceptionType}", ex.GetType().Name);
         }
     }
 
-    public static string? ReadString(RpcEnvelope envelope)
-    {
-        var data = envelope.Result?.Data;
-        if (data is not { } el)
-            return null;
-
-        return el.ValueKind switch
-        {
-            JsonValueKind.String => el.GetString(),
-            JsonValueKind.Null or JsonValueKind.Undefined => null,
-            _ => el.ToString(),
-        };
-    }
+    public static string? ReadString(RpcEnvelope envelope) =>
+        envelope.Result?.Data is { } el ? RpcJson.AsString(el) : null;
 
     public static bool ReadBool(RpcEnvelope envelope) =>
         envelope.Result?.Data is { ValueKind: JsonValueKind.True or JsonValueKind.False } el
@@ -239,15 +243,15 @@ internal sealed class RpcBridge
 
     private static int? TryGetSdkCode(RpcResult result)
     {
-        if (result.Error.ValueKind == JsonValueKind.Object &&
-            result.Error.TryGetProperty("code", out var codeElement) &&
-            codeElement.TryGetInt32(out var code))
+        if (result.ErrorCode is { } flatCode)
         {
-            return code;
+            return flatCode;
         }
 
-        if (result.ErrorCode.ValueKind == JsonValueKind.Number &&
-            result.ErrorCode.TryGetInt32(out code))
+        if (result.Error.ValueKind == JsonValueKind.Object &&
+            result.Error.TryGetProperty("code", out var codeElement) &&
+            codeElement.ValueKind == JsonValueKind.Number &&
+            codeElement.TryGetInt32(out var code))
         {
             return code;
         }

@@ -32,7 +32,7 @@ internal static class Program
         if (methods.Count != expectedMethodCount)
             throw new InvalidOperationException($"Expected {expectedMethodCount} methods, got {methods.Count}");
 
-        var excluded = notExposed ?? NotExposedRpcMethods.All.ToHashSet(StringComparer.Ordinal);
+        var excluded = notExposed ?? NotExposed;
         var generated = methods
             .Where(m => !HandExposed.ContainsKey(m.Name) && !excluded.Contains(m.Name))
             .ToList();
@@ -41,9 +41,6 @@ internal static class Program
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["RpcMap.g.cs"] = GenerateRpcMap(methods, schemaVersion),
-            ["ExposedRpcMethods.g.cs"] = GenerateExposedRpcMethods(
-                schemaVersion,
-                HandExposed.Concat(generated.Select(m => KeyValuePair.Create(m.Name, $"{FacadeClass(m)}.{CsName(m)}")))),
         };
         foreach (var className in new[] { "AppsFlyerSdk", "AndroidApi", "IosApi" })
             files[$"{className}.Rpc.g.cs"] = GenerateFacades(schemaVersion, className, generated.Where(m => FacadeClass(m) == className));
@@ -66,9 +63,18 @@ internal static class Program
         ["init"] = "AppsFlyerSdk.Init",
         ["generateInviteLink"] = "AppsFlyerSdk.GenerateInviteLink",
         ["setConsentData"] = "AppsFlyerSdk.SetConsentData",
-        ["setDisableAdvertisingIdentifiers"] = "AppsFlyerSdk.SetDisableAdvertisingIdentifiers",
         ["updateServerUninstallToken"] = "AppsFlyerSdk.UpdateUninstallToken",
         ["validateAndLogInAppPurchase"] = "AppsFlyerSdk.ValidateAndLogInAppPurchase",
+    };
+
+    // Schema methods with no public or internal facade. Coverage tests treat these as intentional gaps.
+    internal static readonly HashSet<string> NotExposed = new(StringComparer.Ordinal)
+    {
+        "handleOpenURL",
+        "onPause",
+        "unregisterConversionListener",
+        "unregisterDeepLinkListener",
+        "unregisterSessionReadyListener",
     };
 
     private static string FacadeClass(MethodModel m) => (m.Android, m.Ios) switch
@@ -79,26 +85,22 @@ internal static class Program
         _ => throw new UnreachableException($"{m.Name}: ParseMethods rejects methods with no platform"),
     };
 
+    // Pre-codegen public name the schema would shape differently; kept source-compatible.
     private static string CsName(MethodModel m) =>
-        NameOverrides.GetValueOrDefault(m.Name) ?? char.ToUpperInvariant(m.Name[0]) + m.Name[1..];
+        m.Name == "enableDebug" ? "SetDebug" : char.ToUpperInvariant(m.Name[0]) + m.Name[1..];
 
-    // Pre-codegen public signatures the schema would shape differently; kept source-compatible.
-    private static readonly Dictionary<string, string> NameOverrides = new()
+    // Declaration plus whether the parameter is a required, non-nullable reference type (gets ThrowIfNull).
+    private static readonly Dictionary<string, ParamDecl> ParamOverrides = new()
     {
-        ["enableDebug"] = "SetDebug",
-    };
-
-    private static readonly Dictionary<string, string> ParamOverrides = new()
-    {
-        ["handlePushNotification.pushPayload"] = "IReadOnlyDictionary<string, JsonElement> pushPayload",
-        ["logAdRevenue.additionalParameters"] = "IReadOnlyDictionary<string, string>? additionalParameters = null",
-        ["performDeepLinking.shouldTriggerSession"] = "bool? shouldTriggerSession = null",
-        ["sendPushNotificationData.additionalParameters"] = "IReadOnlyDictionary<string, string>? additionalParameters = null",
-        ["sendPushNotificationData.isRetargeting"] = "bool? isRetargeting = null",
-        ["setDeepLinkTimeout.timeout"] = "long timeout",
-        ["setHost.hostPrefixName"] = "string? hostPrefixName = null",
-        ["setSharingFilterForPartners.partners"] = "IEnumerable<string> partners",
-        ["stop.shouldStop"] = "bool shouldStop = true",
+        ["handlePushNotification.pushPayload"] = new("IReadOnlyDictionary<string, JsonElement> pushPayload", RequiresNullGuard: true),
+        ["logAdRevenue.additionalParameters"] = new("IReadOnlyDictionary<string, string>? additionalParameters = null"),
+        ["performDeepLinking.shouldTriggerSession"] = new("bool? shouldTriggerSession = null"),
+        ["sendPushNotificationData.additionalParameters"] = new("IReadOnlyDictionary<string, string>? additionalParameters = null"),
+        ["sendPushNotificationData.isRetargeting"] = new("bool? isRetargeting = null"),
+        ["setDeepLinkTimeout.timeout"] = new("long timeout"),
+        ["setHost.hostPrefixName"] = new("string? hostPrefixName = null"),
+        ["setSharingFilterForPartners.partners"] = new("IEnumerable<string> partners", RequiresNullGuard: true),
+        ["stop.shouldStop"] = new("bool shouldStop = true"),
     };
 
     // Called by UseAppsFlyer / Init, not by app code. FacadeCoverageTests asserts visibility from this set.
@@ -146,27 +148,33 @@ internal static class Program
         var declarations = parameters
             .Select(p => p.Declaration)
             .Append("CancellationToken cancellationToken = default");
+        // Guards come from ParamDecl.RequiresNullGuard, set where the type is decided; never parsed back from the declaration.
+        var guards = string.Concat(parameters
+            .Where(p => p.RequiresNullGuard)
+            .Select(p => $"ArgumentNullException.ThrowIfNull({p.Name});\n        "));
 
         return $$"""
                 {{visibility}} {{returnType}} {{CsName(m)}}({{string.Join(", ", declarations)}})
                 {
-                    return {{body}};
+                    {{guards}}return {{body}};
                 }
             """;
     }
 
-    private static List<(string Name, string Declaration)> PublicParameters(MethodModel m)
+    private static List<(string Name, string Declaration, bool RequiresNullGuard)> PublicParameters(MethodModel m)
     {
         var required = m.PublicApi.GetProperty("parameters").TryGetProperty("required", out var req)
             ? req.EnumerateArray().Select(r => r.GetString()).ToHashSet()
             : [];
         // C# needs optional parameters last; OrderBy is stable, so schema order holds otherwise.
         return PublicProperties(m.PublicApi, m.Name)
-            .Select(p => (
-                p.Name,
-                ParamOverrides.GetValueOrDefault($"{m.Name}.{p.Name}")
-                    ?? Declare(p.Name, p.Value, required.Contains(p.Name), $"{m.Name}: param '{p.Name}'")))
-            .OrderBy(p => p.Item2.Contains(" = ", StringComparison.Ordinal)).ToList();
+            .Select(p =>
+            {
+                var decl = ParamOverrides.GetValueOrDefault($"{m.Name}.{p.Name}")
+                    ?? Declare(p.Name, p.Value, required.Contains(p.Name), $"{m.Name}: param '{p.Name}'");
+                return (p.Name, decl.Declaration, decl.RequiresNullGuard);
+            })
+            .OrderBy(p => p.Declaration.Contains(" = ", StringComparison.Ordinal)).ToList();
     }
 
     private static IEnumerable<JsonProperty> PublicProperties(JsonElement publicApi, string name) =>
@@ -174,26 +182,26 @@ internal static class Program
             ? props.EnumerateObject()
             : [];
 
-    private static string Declare(string name, JsonElement schema, bool required, string where)
+    private static ParamDecl Declare(string name, JsonElement schema, bool required, string where)
     {
         var (jsonType, nullable) = JsonType(schema, where);
-        var type = jsonType switch
+        var (type, isValueType) = jsonType switch
         {
-            "string" => "string",
-            "boolean" => "bool",
-            "integer" => "int",
-            "number" => "double",
-            "array" when JsonType(Required(schema, "items", where), $"{where} items").Type == "string" => "IEnumerable<string>",
-            "object" => IsStringMap(schema) ? "IReadOnlyDictionary<string, string>" : "IReadOnlyDictionary<string, object?>",
+            "string" => ("string", false),
+            "boolean" => ("bool", true),
+            "integer" => ("int", true),
+            "number" => ("double", true),
+            "array" when JsonType(Required(schema, "items", where), $"{where} items").Type == "string" => ("IEnumerable<string>", false),
+            "object" => (IsStringMap(schema) ? "IReadOnlyDictionary<string, string>" : "IReadOnlyDictionary<string, object?>", false),
             _ => throw new InvalidOperationException($"{where}: unsupported publicApi type '{jsonType}'"),
         };
 
         if (required)
-            return $"{type}{(nullable ? "?" : "")} {name}";
+            return new($"{type}{(nullable ? "?" : "")} {name}", RequiresNullGuard: !nullable && !isValueType);
         if (jsonType == "boolean" && schema.TryGetProperty("default", out var d))
-            return $"bool {name} = {(d.GetBoolean() ? "true" : "false")}";
+            return new($"bool {name} = {(d.GetBoolean() ? "true" : "false")}");
 
-        return $"{type}? {name} = null";
+        return new($"{type}? {name} = null");
     }
 
     private static bool IsStringMap(JsonElement schema) =>
@@ -233,25 +241,6 @@ internal static class Program
         Required(el, key, where) is { ValueKind: JsonValueKind.String } v && v.GetString() is { Length: > 0 } s
             ? s
             : throw new InvalidOperationException($"{where}: '{key}' must be a non-empty string");
-
-    private static string GenerateExposedRpcMethods(string schemaVersion, IEnumerable<KeyValuePair<string, string>> exposed) => $$"""
-        // <auto-generated />
-        // schemaVersion {{schemaVersion}}
-        #nullable enable
-        using System.Collections.Generic;
-
-        namespace AppsFlyer.Maui.Generated;
-
-        /// <summary>Schema method → C# facade ("Class.Method", hand or generated). Coverage = Exposed ∪ NotExposed.</summary>
-        internal static class ExposedRpcMethods
-        {
-            public static readonly IReadOnlyDictionary<string, string> All = new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-        {{string.Join("\n", exposed.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"        [{Lit(kv.Key)}] = {Lit(kv.Value)},"))}}
-            };
-        }
-
-        """;
 
     internal static string FindRepoRoot()
     {
@@ -342,7 +331,6 @@ internal static class Program
         // <auto-generated />
         // schemaVersion {{schemaVersion}}
         #nullable enable
-        using System.Collections.Generic;
 
         namespace AppsFlyer.Maui.Generated;
 
@@ -411,6 +399,8 @@ internal static class Program
         $"new Dictionary<string, {valueType}>(StringComparer.Ordinal) {{ {string.Join(", ", map.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"[{Lit(kv.Key)}] = {value(kv.Value)}"))} }}";
 
     private static string Lit(string s) => $"\"{s.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+
+    private sealed record ParamDecl(string Declaration, bool RequiresNullGuard = false);
 
     private sealed record MappingSpecModel(
         string From,

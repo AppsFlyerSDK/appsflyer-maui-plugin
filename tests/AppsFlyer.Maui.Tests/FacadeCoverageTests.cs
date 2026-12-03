@@ -1,5 +1,4 @@
 using System.Reflection;
-using AppsFlyer.Maui.Generated;
 using AppsFlyer.Maui.Internal;
 using AppsFlyer.Maui.RpcCodegen;
 using Xunit;
@@ -12,13 +11,11 @@ public sealed class FacadeCoverageTests : IDisposable
     public void Dispose() => RpcBridge.PlatformOverride = null;
 
     [Fact]
-    public void Every_exposed_method_has_a_csharp_facade()
+    public void Every_hand_exposed_method_has_a_csharp_facade()
     {
         var assembly = typeof(AppsFlyerSdk).Assembly;
         var internalOnly = Program.InternalFacades;
-        Assert.Equal(internalOnly.Count, ExposedRpcMethods.All.Keys.Count(internalOnly.Contains));
-
-        var missing = ExposedRpcMethods.All
+        var missing = Program.HandExposed
             .Where(kv => !HasInstanceMethod(assembly, kv.Value, internalOnly.Contains(kv.Key)))
             .Select(kv => $"{kv.Key} -> {kv.Value}")
             .OrderBy(n => n, StringComparer.Ordinal)
@@ -26,7 +23,7 @@ public sealed class FacadeCoverageTests : IDisposable
 
         Assert.True(
             missing.Count == 0,
-            "ExposedRpcMethods entries missing or with wrong visibility: " + string.Join(", ", missing));
+            "HandExposed entries missing or with wrong visibility: " + string.Join(", ", missing));
     }
 
     [Theory]

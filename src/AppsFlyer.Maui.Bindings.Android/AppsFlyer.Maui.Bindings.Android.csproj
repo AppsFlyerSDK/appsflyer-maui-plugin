@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <Description>Internal Android bindings for AppsFlyer.Maui (shim AAR).</Description>
-    <SupportedOSPlatformVersion>21.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
   <!-- Builds native/android/:shim into an AAR and binds it. -->

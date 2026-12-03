@@ -18,6 +18,13 @@ if [[ -z "$UDID" ]]; then
   UDID="$(echo "$DEVICES_JSON" | jq -r '.devices[][] | select(.name | test("^iPhone")) | .udid' | head -1)"
 fi
 [[ -n "$UDID" ]] || { echo "::error::No iOS simulator available"; exit 1; }
-xcrun simctl boot "$UDID"
-xcrun simctl bootstatus "$UDID" -b
+boot_out="$(xcrun simctl boot "$UDID" 2>&1)" || {
+  [[ "$boot_out" == *"current state: Booted"* ]] || { echo "$boot_out" >&2; exit 1; }
+  echo "Simulator $UDID already booted."
+}
+# No GNU timeout on macOS: use perl's alarm to cap bootstatus at 180s.
+perl -e 'alarm 180; exec @ARGV' -- xcrun simctl bootstatus "$UDID" -b || {
+  echo "::error::Simulator $UDID did not finish booting within 180s"
+  exit 1
+}
 echo "IOS_SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"

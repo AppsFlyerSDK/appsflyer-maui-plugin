@@ -10,14 +10,21 @@ public static class MauiAppBuilderExtensions
     /// <summary>
     /// Registers <see cref="AppsFlyerSdk.Default"/> in DI and attaches platform lifecycle RPCs.
     /// Does not init or start the SDK — call those from app code.
-    /// C# SDK events stay on the native callback thread (not the UI thread).
     /// </summary>
+    /// <remarks>
+    /// Lifecycle data (Android launcher intent, iOS launch options, URLs and user activities) is deferred until
+    /// <see cref="AppsFlyerSdk.Init"/> succeeds, then runs in call order. Without a successful Init it never runs.
+    /// A failed Init keeps them waiting; a successful retry releases them.
+    /// C# SDK events stay on the native callback thread (not the UI thread).
+    /// </remarks>
     public static MauiAppBuilder UseAppsFlyer(this MauiAppBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.Services.AddSingleton<IMauiInitializeService, LoggerInitializer>();
-        builder.Services.AddSingleton(_ => AppsFlyerSdk.Default);
+        // Handlers use the registered instance, not a fresh lookup of Default.
+        var sdk = AppsFlyerSdk.Default;
+        builder.Services.AddSingleton(sdk);
+        builder.Services.AddSingleton<IMauiInitializeService>(new LoggerInitializer(sdk));
 
         builder.ConfigureLifecycleEvents(events =>
         {
@@ -28,7 +35,7 @@ public static class MauiAppBuilderExtensions
                 {
                     // Cold-start only; process-restore (non-null savedInstanceState) skips collect by design.
                     if (savedInstanceState is null && IsLauncherActivity(activity))
-                        _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
+                        _ = SafeLifecycle(sdk, () => sdk.Android.CollectDataFromLauncherActivity());
                 });
                 android.OnNewIntent((activity, intent) =>
                 {
@@ -36,27 +43,27 @@ public static class MauiAppBuilderExtensions
                         return;
 
                     activity.Intent = intent;
-                    _ = SafeLifecycle(() => AppsFlyerSdk.Default.Android.CollectDataFromLauncherActivity());
+                    _ = SafeLifecycle(sdk, () => sdk.Android.CollectDataFromLauncherActivity());
                 });
             });
 #elif IOS
             events.AddiOS(ios =>
             {
-                static bool ForwardUrl(string? url, IReadOnlyDictionary<string, object?>? options = null)
+                bool ForwardUrl(string? url, IReadOnlyDictionary<string, object?>? options = null)
                 {
                     if (string.IsNullOrEmpty(url))
                         return false;
 
-                    _ = SafeLifecycle(() => AppsFlyerSdk.Default.iOS.HandleOpenUrl(url, options));
+                    _ = SafeLifecycle(sdk, () => sdk.iOS.HandleOpenUrl(url, options));
                     return false;
                 }
 
-                static bool ForwardActivity(Foundation.NSUserActivity? userActivity)
+                bool ForwardActivity(Foundation.NSUserActivity? userActivity)
                 {
                     if (userActivity?.WebPageUrl?.AbsoluteString is { Length: > 0 } url)
                     {
-                        _ = SafeLifecycle(() =>
-                            AppsFlyerSdk.Default.iOS.ContinueUserActivity(url, userActivity.ActivityType));
+                        var activityType = userActivity.ActivityType;
+                        _ = SafeLifecycle(sdk, () => sdk.iOS.ContinueUserActivity(url, activityType));
                     }
 
                     return false;
@@ -64,8 +71,8 @@ public static class MauiAppBuilderExtensions
 
                 ios.FinishedLaunching((app, launchOptions) =>
                 {
-                    _ = SafeLifecycle(() =>
-                        AppsFlyerSdk.Default.iOS.HandleLaunchOptions(ToStringObjectMap(launchOptions)));
+                    var options = ToStringObjectMap(launchOptions);
+                    _ = SafeLifecycle(sdk, () => sdk.iOS.HandleLaunchOptions(options));
                     return true;
                 });
                 ios.OpenUrl((app, url, options) => ForwardUrl(url.AbsoluteString, ToStringObjectMap(options)));
@@ -108,15 +115,15 @@ public static class MauiAppBuilderExtensions
     }
 
 #if ANDROID || IOS
-    private static async Task SafeLifecycle(Func<Task> action)
+    private static async Task SafeLifecycle(AppsFlyerSdk sdk, Func<Task> action)
     {
         try
         {
-            await action().ConfigureAwait(false);
+            await sdk.RunAfterInit(action).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            AppsFlyerSdk.Default.Bridge.Logger.LogError(ex, "AppsFlyer lifecycle RPC failed");
+            sdk.Bridge.Logger.LogError(ex, "AppsFlyer lifecycle RPC failed");
         }
     }
 #endif
@@ -178,9 +185,9 @@ public static class MauiAppBuilderExtensions
     };
 #endif
 
-    private sealed class LoggerInitializer : IMauiInitializeService
+    private sealed class LoggerInitializer(AppsFlyerSdk sdk) : IMauiInitializeService
     {
         public void Initialize(IServiceProvider services) =>
-            AppsFlyerSdk.Default.Bridge.Logger = services.GetService<ILogger<AppsFlyerSdk>>() ?? AppsFlyerSdk.Default.Bridge.Logger;
+            sdk.Bridge.Logger = services.GetService<ILogger<AppsFlyerSdk>>() ?? sdk.Bridge.Logger;
     }
 }

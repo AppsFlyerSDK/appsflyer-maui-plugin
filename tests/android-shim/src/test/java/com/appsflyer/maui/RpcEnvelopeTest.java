@@ -1,7 +1,9 @@
 package com.appsflyer.maui;
 
+import com.appsflyer.pluginbridge.model.RpcErrorCodes;
 import com.appsflyer.pluginbridge.model.RpcResponse;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -10,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -34,14 +37,38 @@ public class RpcEnvelopeTest {
     }
 
     @Test
-    public void protocolErrorUsesTopLevelError() throws Exception {
-        JSONObject envelope = new JSONObject(
-                RpcEnvelope.from(new RpcResponse.Error(422, "Missing parameter eventName")));
+    public void everyProtocolErrorCodeUsesTopLevelError() throws Exception {
+        int[] codes = {
+                RpcErrorCodes.BAD_REQUEST,
+                RpcErrorCodes.METHOD_NOT_FOUND,
+                RpcErrorCodes.INVALID_PARAMETERS,
+                RpcErrorCodes.INTERNAL_ERROR,
+                RpcErrorCodes.SDK_NOT_INITIALIZED,
+        };
+        for (int code : codes) {
+            JSONObject envelope = new JSONObject(RpcEnvelope.from(new RpcResponse.Error(code, "boom " + code)));
 
-        assertFalse(envelope.has("result"));
-        JSONObject error = envelope.getJSONObject("error");
-        assertEquals(422, error.getInt("code"));
-        assertEquals("Missing parameter eventName", error.getString("message"));
+            assertFalse("code " + code, envelope.has("result"));
+            JSONObject error = envelope.getJSONObject("error");
+            assertEquals(code, error.getInt("code"));
+            assertEquals("boom " + code, error.getString("message"));
+        }
+    }
+
+    @Test
+    public void successEnvelopeWrapsListAndNestedMap() throws Exception {
+        JSONObject listEnvelope = new JSONObject(RpcEnvelope.from(new RpcResponse.Success<>(List.of("a", 2))));
+        JSONArray list = listEnvelope.getJSONObject("result").getJSONArray("data");
+        assertEquals(2, list.length());
+        assertEquals("a", list.getString(0));
+        assertEquals(2, list.getInt(1));
+
+        Map<String, Object> payload = Map.of("outer", Map.of("inner", List.of(1, 2)));
+        JSONObject mapEnvelope = new JSONObject(RpcEnvelope.from(new RpcResponse.Success<>(payload)));
+        JSONArray inner = mapEnvelope.getJSONObject("result").getJSONObject("data")
+                .getJSONObject("outer").getJSONArray("inner");
+        assertEquals(2, inner.length());
+        assertEquals(2, inner.getInt(1));
     }
 
     @Test
@@ -49,12 +76,11 @@ public class RpcEnvelopeTest {
         String expected = new String(Files.readAllBytes(Paths.get(FIXTURE)), StandardCharsets.UTF_8).trim();
 
         assertJsonEqual(expected, RpcEnvelope.from(new RpcResponse.Error(40, "start completed with error")));
-        assertJsonEqual(expected, RpcEnvelope.sdkError(40, "start completed with error"));
     }
 
     @Test
     public void sdkErrorOmitsNullOrEmptyMessage() throws Exception {
-        String expected = "{\"result\":{\"success\":false,\"errorType\":\"sdk_error\",\"errorCode\":40}}";
+        String expected = "{\"result\":{\"success\":false,\"error\":{\"code\":40}}}";
         assertJsonEqual(expected, RpcEnvelope.sdkError(40, null));
         assertJsonEqual(expected, RpcEnvelope.sdkError(40, ""));
     }

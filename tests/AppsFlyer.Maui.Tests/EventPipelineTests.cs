@@ -59,6 +59,64 @@ public sealed class EventPipelineTests
     }
 
     [Fact]
+    public void Unknown_or_malformed_native_events_log_a_warning_without_payload()
+    {
+        var bridge = new RpcBridge();
+        var logger = new CapturingLogger();
+        bridge.Logger = logger;
+
+        bridge.HandleNativeEventJson("""{"event":"totallyUnknownEvent","data":{"af_status":"secret-status"}}""");
+        bridge.HandleNativeEventJson("""{"event":"onConversionDataSuccess","data":{"af_status":"secret-status",""");
+
+        Assert.Equal(2, logger.Entries.Count);
+        Assert.All(logger.Entries, entry =>
+        {
+            Assert.Equal(LogLevel.Warning, entry.Level);
+            Assert.Null(entry.Exception);
+            Assert.DoesNotContain("secret-status", entry.Message, StringComparison.Ordinal);
+        });
+        Assert.Contains("totallyUnknownEvent", logger.Entries[0].Message, StringComparison.Ordinal);
+        Assert.Contains("malformed", logger.Entries[1].Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"notAnEvent":"secret-status"}""")]
+    [InlineData("""{"event":123,"data":{"af_status":"secret-status"}}""")]
+    [InlineData("""["secret-status"]""")]
+    public void Native_events_without_string_event_name_log_a_warning_without_payload(string json)
+    {
+        var bridge = new RpcBridge();
+        var logger = new CapturingLogger();
+        bridge.Logger = logger;
+
+        bridge.HandleNativeEventJson(json);
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Null(entry.Exception);
+        Assert.Contains("without a string 'event'", entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-status", entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unexpected_exception_in_native_event_logs_type_only_without_escaping()
+    {
+        var bridge = new RpcBridge();
+        var logger = new CapturingLogger();
+        bridge.Logger = logger;
+        bridge.ConversionDataSuccess = _ => throw new InvalidOperationException("secret-boom");
+
+        Assert.Null(Record.Exception(() => bridge.HandleNativeEventJson(ConversionJson)));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Null(entry.Exception);
+        Assert.Contains(nameof(InvalidOperationException), entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-boom", entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-status", entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Transport_events_reach_sdk_subscribers()
     {
         var transport = new FakeRpcTransport();

@@ -10,6 +10,7 @@ public sealed partial class AppsFlyerSdk
 {
     public Task AddPushNotificationDeepLinkPath(IEnumerable<string> deepLinkPath, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(deepLinkPath);
         return _bridge.InvokeAsync("addPushNotificationDeepLinkPath", RpcJson.Object(("deepLinkPath", deepLinkPath)), cancellationToken);
     }
 
@@ -20,6 +21,8 @@ public sealed partial class AppsFlyerSdk
 
     public Task AppendParametersToDeepLinkingURL(string contains, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(contains);
+        ArgumentNullException.ThrowIfNull(parameters);
         return _bridge.InvokeAsync("appendParametersToDeepLinkingURL", RpcJson.Object(("contains", contains), ("parameters", parameters)), cancellationToken);
     }
 
@@ -75,26 +78,33 @@ public sealed partial class AppsFlyerSdk
 
     public Task LogAdRevenue(string monetizationNetwork, string mediationNetwork, string currencyIso4217Code, double revenue, IReadOnlyDictionary<string, string>? additionalParameters = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(monetizationNetwork);
+        ArgumentNullException.ThrowIfNull(mediationNetwork);
+        ArgumentNullException.ThrowIfNull(currencyIso4217Code);
         return _bridge.InvokeAsync("logAdRevenue", RpcJson.Object(("monetizationNetwork", monetizationNetwork), ("mediationNetwork", mediationNetwork), ("currencyIso4217Code", currencyIso4217Code), ("revenue", revenue), ("additionalParameters", additionalParameters)), cancellationToken);
     }
 
     public Task LogAndOpenStore(string promotedAppId, string? campaign = null, IReadOnlyDictionary<string, string>? userParams = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(promotedAppId);
         return _bridge.InvokeAsync("logAndOpenStore", RpcJson.Object(("promotedAppId", promotedAppId), ("campaign", campaign), ("userParams", userParams)), cancellationToken);
     }
 
     public Task LogCrossPromoteImpression(string appId, string? campaign = null, IReadOnlyDictionary<string, string>? userParams = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(appId);
         return _bridge.InvokeAsync("logCrossPromoteImpression", RpcJson.Object(("appId", appId), ("campaign", campaign), ("userParams", userParams)), cancellationToken);
     }
 
     public Task LogEvent(string eventName, IReadOnlyDictionary<string, object?>? eventValues = null, bool awaitResponse = false, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(eventName);
         return _bridge.InvokeAsync("logEvent", RpcJson.Object(("eventName", eventName), ("eventValues", eventValues), ("awaitResponse", awaitResponse)), cancellationToken);
     }
 
     public Task LogInvite(string channel, IReadOnlyDictionary<string, string>? eventParameters = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(channel);
         return _bridge.InvokeAsync("logInvite", RpcJson.Object(("channel", channel), ("eventParameters", eventParameters)), cancellationToken);
     }
 
@@ -105,6 +115,7 @@ public sealed partial class AppsFlyerSdk
 
     public Task PerformDeepLinking(string url, bool? shouldTriggerSession = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(url);
         return _bridge.InvokeAsync("performDeepLinking", RpcJson.Object(("url", url), ("shouldTriggerSession", shouldTriggerSession)), cancellationToken);
     }
 
@@ -125,21 +136,25 @@ public sealed partial class AppsFlyerSdk
 
     public Task SetAdditionalData(IReadOnlyDictionary<string, object?> customData, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(customData);
         return _bridge.InvokeAsync("setAdditionalData", RpcJson.Object(("customData", customData)), cancellationToken);
     }
 
     public Task SetAppInviteOneLink(string oneLinkId, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(oneLinkId);
         return _bridge.InvokeAsync("setAppInviteOneLink", RpcJson.Object(("oneLinkId", oneLinkId)), cancellationToken);
     }
 
     public Task SetCurrencyCode(string currencyCode, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(currencyCode);
         return _bridge.InvokeAsync("setCurrencyCode", RpcJson.Object(("currencyCode", currencyCode)), cancellationToken);
     }
 
     public Task SetCustomerUserId(string customerId, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(customerId);
         return _bridge.InvokeAsync("setCustomerUserId", RpcJson.Object(("customerId", customerId)), cancellationToken);
     }
 
@@ -148,13 +163,20 @@ public sealed partial class AppsFlyerSdk
         return _bridge.InvokeAsync("setDeepLinkTimeout", RpcJson.Object(("timeout", timeout)), cancellationToken);
     }
 
+    public Task SetDisableAdvertisingIdentifiers(bool disable, CancellationToken cancellationToken = default)
+    {
+        return _bridge.InvokeAsync("setDisableAdvertisingIdentifiers", RpcJson.Object(("disable", disable)), cancellationToken);
+    }
+
     public Task SetHost(string hostName, string? hostPrefixName = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(hostName);
         return _bridge.InvokeAsync("setHost", RpcJson.Object(("hostName", hostName), ("hostPrefixName", hostPrefixName)), cancellationToken);
     }
 
     public Task SetInstallId(string installId, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(installId);
         return _bridge.InvokeAsync("setInstallId", RpcJson.Object(("installId", installId)), cancellationToken);
     }
 
@@ -165,51 +187,64 @@ public sealed partial class AppsFlyerSdk
 
     public Task SetOneLinkCustomDomain(IEnumerable<string> domains, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(domains);
         return _bridge.InvokeAsync("setOneLinkCustomDomain", RpcJson.Object(("domains", domains)), cancellationToken);
     }
 
     public Task SetPartnerData(string partnerId, IReadOnlyDictionary<string, object?> data, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(partnerId);
+        ArgumentNullException.ThrowIfNull(data);
         return _bridge.InvokeAsync("setPartnerData", RpcJson.Object(("partnerId", partnerId), ("data", data)), cancellationToken);
     }
 
     internal Task SetPluginInfo(string plugin, string pluginVersion, IReadOnlyDictionary<string, object?>? additionalParams = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentNullException.ThrowIfNull(pluginVersion);
         return _bridge.InvokeAsync("setPluginInfo", RpcJson.Object(("plugin", plugin), ("pluginVersion", pluginVersion), ("additionalParams", additionalParams)), cancellationToken);
     }
 
     public Task SetResolveDeepLinkURLs(IEnumerable<string> urls, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(urls);
         return _bridge.InvokeAsync("setResolveDeepLinkURLs", RpcJson.Object(("urls", urls)), cancellationToken);
     }
 
     public Task SetSharingFilterForPartners(IEnumerable<string> partners, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(partners);
         return _bridge.InvokeAsync("setSharingFilterForPartners", RpcJson.Object(("partners", partners)), cancellationToken);
     }
 
     public Task SetUserEmail(string email, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(email);
         return _bridge.InvokeAsync("setUserEmail", RpcJson.Object(("email", email)), cancellationToken);
     }
 
     public Task SetUserFbLoginId(string fbLoginId, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fbLoginId);
         return _bridge.InvokeAsync("setUserFbLoginId", RpcJson.Object(("fbLoginId", fbLoginId)), cancellationToken);
     }
 
     public Task SetUserFirstName(string firstName, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(firstName);
         return _bridge.InvokeAsync("setUserFirstName", RpcJson.Object(("firstName", firstName)), cancellationToken);
     }
 
     public Task SetUserLastName(string lastName, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(lastName);
         return _bridge.InvokeAsync("setUserLastName", RpcJson.Object(("lastName", lastName)), cancellationToken);
     }
 
     public Task SetUserPhone(string countryCode, string phoneNumber, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(countryCode);
+        ArgumentNullException.ThrowIfNull(phoneNumber);
         return _bridge.InvokeAsync("setUserPhone", RpcJson.Object(("countryCode", countryCode), ("phoneNumber", phoneNumber)), cancellationToken);
     }
 

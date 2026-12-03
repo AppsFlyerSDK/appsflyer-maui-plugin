@@ -174,16 +174,6 @@ public sealed class DeepLink
         }
     }
 
-    private static string? TryGetString(JsonElement data, string name)
-    {
-        if (!data.TryGetProperty(name, out var value))
-            return null;
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.String => value.GetString(),
-            JsonValueKind.Null or JsonValueKind.Undefined => null,
-            _ => value.ToString(),
-        };
-    }
+    private static string? TryGetString(JsonElement data, string name) =>
+        data.TryGetProperty(name, out var value) ? Internal.RpcJson.AsString(value) : null;
 }

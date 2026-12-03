@@ -12,11 +12,11 @@ internal sealed class AndroidRpcTransport : IRpcTransport
     private readonly AppsFlyerMauiShim _shim = new();
     private readonly AndroidRpcExecutor _executor = new();
     private readonly ApplicationContextProvider _contextProvider = new();
-    private readonly Callback _eventListener;
+    private readonly EventListener _eventListener;
 
     public AndroidRpcTransport()
     {
-        _eventListener = new Callback(json => EventReceived?.Invoke(json));
+        _eventListener = new EventListener(json => EventReceived?.Invoke(json));
         _shim.SetContextProvider(_contextProvider);
         _shim.SetEventListener(_eventListener);
     }
@@ -27,19 +27,11 @@ internal sealed class AndroidRpcTransport : IRpcTransport
     {
         ArgumentNullException.ThrowIfNull(requestJson);
 
-        // al: in-flight cancel waits for native completion so the serial gate stays correct
+        // al: native calls can't be cancelled; the executor returns on cancel but holds its gate until native finishes
         return _executor.ExecuteAsync(
             requestJson,
-            (json, _) => Task.Run(() => InvokeShim(json), CancellationToken.None),
+            (json, _) => Task.Run(() => _shim.ExecuteJson(json) ?? string.Empty, CancellationToken.None),
             cancellationToken);
-    }
-
-    private string InvokeShim(string request)
-    {
-        var result = string.Empty;
-        using var callback = new Callback(r => result = r);
-        _shim.ExecuteJson(request, callback);
-        return result;
     }
 
     private sealed class ApplicationContextProvider : Object, AppsFlyerMauiShim.IContextProvider
@@ -47,12 +39,9 @@ internal sealed class AndroidRpcTransport : IRpcTransport
         public Context? Context => Platform.CurrentActivity ?? global::Android.App.Application.Context;
     }
 
-    private sealed class Callback(Action<string> onJson)
-        : Object, AppsFlyerMauiShim.IJsonCallback, AppsFlyerMauiShim.IEventListener
+    private sealed class EventListener(Action<string> onEvent) : Object, AppsFlyerMauiShim.IEventListener
     {
-        public void OnResult(string? jsonEnvelope) => onJson(jsonEnvelope ?? string.Empty);
-
-        public void OnEvent(string? eventJson) => onJson(eventJson ?? string.Empty);
+        public void OnEvent(string? eventJson) => onEvent(eventJson ?? string.Empty);
     }
 }
 #endif

@@ -15,9 +15,6 @@ internal sealed class RpcEnvelope
     public RpcProtocolError? Error { get; init; }
 }
 
-/// <summary>
-/// SDK result payload inside the envelope (<c>result</c>).
-/// </summary>
 internal sealed class RpcResult
 {
     /// <summary>Null when the envelope omits <c>success</c> (treated as success).</summary>
@@ -29,12 +26,10 @@ internal sealed class RpcResult
 
     public string? ErrorType { get; init; }
 
-    /// <summary>Android SDK error code (<c>errorCode</c>); iOS nests it in <see cref="Error"/> instead.</summary>
-    public JsonElement ErrorCode { get; init; }
+    /// <summary>Numeric SDK error code emitted flat by iOS AppsFlyerRPC (e.g. code 11 when stopped).</summary>
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public int? ErrorCode { get; init; }
 
-    /// <summary>
-    /// SDK failure details when <see cref="Success"/> is false.
-    /// </summary>
     public JsonElement Error { get; init; }
 }
 
@@ -63,21 +58,6 @@ internal partial class RpcJsonContext : JsonSerializerContext;
 /// </summary>
 internal static class RpcResolver
 {
-    // al: named transforms that change string values; unknown names fall through (ValueMap often covers mediation)
-    private static readonly Dictionary<string, Func<string, string>> Transforms =
-        new(StringComparer.Ordinal)
-        {
-            ["androidLogLevel"] = s => s.ToUpperInvariant(),
-            ["androidPurchaseType"] = s => s == "oneTimePurchase" ? "one_time_purchase" : s,
-            ["iosPurchaseType"] = s => s == "one_time_purchase" ? "oneTimePurchase" : s,
-            ["iosMediationNetwork"] = s => s.ToLowerInvariant() switch
-            {
-                "custom_mediation" => "custom",
-                "direct_monetization_network" => "directmonetization",
-                _ => s,
-            },
-        };
-
     public static JsonObject ApplyMappings(
         JsonObject source,
         IReadOnlyDictionary<string, RpcMap.MappingSpec> mappings)
@@ -111,9 +91,22 @@ internal static class RpcResolver
             return value;
         if (spec.ValueMap is not null && spec.ValueMap.TryGetValue(s, out var mapped))
             return JsonValue.Create(mapped);
-        if (spec.Transform is not null && Transforms.TryGetValue(spec.Transform, out var transform))
-            return JsonValue.Create(transform(s));
-        return value;
+
+        // al: named transforms that change string values; unknown names fall through (ValueMap often covers mediation)
+        var transformed = spec.Transform switch
+        {
+            "androidLogLevel" => s.ToUpperInvariant(),
+            "androidPurchaseType" => s == "oneTimePurchase" ? "one_time_purchase" : s,
+            "iosPurchaseType" => s == "one_time_purchase" ? "oneTimePurchase" : s,
+            "iosMediationNetwork" => s.ToLowerInvariant() switch
+            {
+                "custom_mediation" => "custom",
+                "direct_monetization_network" => "directmonetization",
+                _ => s,
+            },
+            _ => null,
+        };
+        return transformed is not null ? JsonValue.Create(transformed) : value;
     }
 
     private static void SetByPointer(JsonObject target, string pointer, JsonNode? value)

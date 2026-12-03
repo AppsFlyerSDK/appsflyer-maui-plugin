@@ -84,7 +84,7 @@ public sealed class RpcBridgeTests : IDisposable
     }
 
     [Fact]
-    public async Task Android_sdk_error_maps_errorCode_to_AppsFlyerException()
+    public async Task Android_sdk_error_fixture_maps_to_AppsFlyerException()
     {
         var json = File.ReadAllText(Path.Combine(RpcCodegenHarness.RepoRoot, "tests", "contract", "android-sdk-error.json"));
         var transport = new FakeRpcTransport();
@@ -98,11 +98,55 @@ public sealed class RpcBridgeTests : IDisposable
         Assert.Equal("start completed with error", ex.Message);
     }
 
+    [Fact]
+    public async Task Ios_flat_errorCode_maps_to_AppsFlyerException()
+    {
+        var transport = new FakeRpcTransport();
+        transport.EnqueueResponse(
+            """{"id":"maui-0","result":{"success":false,"errorCode":11,"message":"logEvent completed with error"}}""");
+        var bridge = new RpcBridge(transport);
+
+        var ex = await Assert.ThrowsAsync<AppsFlyerException>(() => bridge.SendAsync("logEvent", "logEvent"));
+
+        Assert.Equal(AppsFlyerExceptionKind.Sdk, ex.Kind);
+        Assert.Equal(11, ex.Code);
+        Assert.Equal("logEvent completed with error", ex.Message);
+    }
+
+    [Fact]
+    public async Task Ios_flat_string_errorCode_maps_to_AppsFlyerException()
+    {
+        var transport = new FakeRpcTransport();
+        transport.EnqueueResponse(
+            """{"id":"maui-0","result":{"success":false,"errorCode":"11","message":"logEvent completed with error"}}""");
+        var bridge = new RpcBridge(transport);
+
+        var ex = await Assert.ThrowsAsync<AppsFlyerException>(() => bridge.SendAsync("logEvent", "logEvent"));
+
+        Assert.Equal(AppsFlyerExceptionKind.Sdk, ex.Kind);
+        Assert.Equal(11, ex.Code);
+        Assert.Equal("logEvent completed with error", ex.Message);
+    }
+
+    [Fact]
+    public async Task Sdk_failure_with_error_code_and_no_message_uses_fallback_message()
+    {
+        var transport = new FakeRpcTransport();
+        transport.EnqueueResponse("""{"result":{"success":false,"error":{"code":40}}}""");
+        var bridge = new RpcBridge(transport);
+
+        var ex = await Assert.ThrowsAsync<AppsFlyerException>(() => bridge.SendAsync("start", "start"));
+
+        Assert.Equal(AppsFlyerExceptionKind.Sdk, ex.Kind);
+        Assert.Equal(40, ex.Code);
+        Assert.Equal("RPC SDK call 'start' failed.", ex.Message);
+    }
+
     [Theory]
     [InlineData("""{"result":{"success":false,"error":"bad key"}}""", "bad key")]
     [InlineData("""{"result":{"success":false,"errorType":"sdk_error"}}""", "sdk_error")]
     [InlineData("""{"result":{"success":false}}""", "RPC SDK call 'logEvent' failed.")]
-    [InlineData("""{"result":{"success":false,"message":"boom","errorCode":"40"}}""", "boom")]
+    [InlineData("""{"result":{"success":false,"message":"boom","error":{"code":"40"}}}""", "boom")]
     public async Task Sdk_failure_without_int_code_maps_message_and_null_code(string response, string expectedMessage)
     {
         var transport = new FakeRpcTransport();
