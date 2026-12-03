@@ -116,18 +116,14 @@ jobs:
             esac
           }
 
-          if on_nuget AppsFlyer.Maui "$VERSION"; then
-            echo "::error::AppsFlyer.Maui $VERSION is already on nuget.org. Bump to the next rc.N."
-            exit 1
-          fi
-          # Bindings push before AppsFlyer.Maui, so a binding-only hit is a partial
-          # earlier publish; publish-rc pushes with --skip-duplicate to finish it.
-          for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS; do
+          # publish-rc pushes without --skip-duplicate, so a partial earlier publish would 409 after E2E.
+          for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
             if on_nuget "$id" "$VERSION"; then
-              echo "::warning::$id $VERSION is already on nuget.org (partial earlier publish); it will be skipped on push."
+              echo "::error::$id $VERSION is already on nuget.org. Bump to the next rc.N."
+              exit 1
             fi
           done
-          echo "AppsFlyer.Maui $VERSION is not on nuget.org"
+          echo "No package for $VERSION is on nuget.org"
 
       - name: Write RC context for rc-smoke
         env:

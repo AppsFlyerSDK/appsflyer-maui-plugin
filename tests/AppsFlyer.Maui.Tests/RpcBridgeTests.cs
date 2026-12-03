@@ -114,6 +114,21 @@ public sealed class RpcBridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task Ios_flat_string_errorCode_maps_to_AppsFlyerException()
+    {
+        var transport = new FakeRpcTransport();
+        transport.EnqueueResponse(
+            """{"id":"maui-0","result":{"success":false,"errorCode":"11","message":"logEvent completed with error"}}""");
+        var bridge = new RpcBridge(transport);
+
+        var ex = await Assert.ThrowsAsync<AppsFlyerException>(() => bridge.SendAsync("logEvent", "logEvent"));
+
+        Assert.Equal(AppsFlyerExceptionKind.Sdk, ex.Kind);
+        Assert.Equal(11, ex.Code);
+        Assert.Equal("logEvent completed with error", ex.Message);
+    }
+
+    [Fact]
     public async Task Sdk_failure_with_error_code_and_no_message_uses_fallback_message()
     {
         var transport = new FakeRpcTransport();

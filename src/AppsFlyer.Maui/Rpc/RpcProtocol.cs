@@ -27,6 +27,7 @@ internal sealed class RpcResult
     public string? ErrorType { get; init; }
 
     /// <summary>Numeric SDK error code emitted flat by iOS AppsFlyerRPC (e.g. code 11 when stopped).</summary>
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public int? ErrorCode { get; init; }
 
     public JsonElement Error { get; init; }

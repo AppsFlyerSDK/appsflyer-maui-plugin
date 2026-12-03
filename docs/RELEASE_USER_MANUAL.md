@@ -137,7 +137,7 @@ Job names inside each file can differ from the stage IDs. The table is the mappi
 
 Leave the native inputs empty to ship whatever the base branch already pins. Set the Android inputs when this RC should move the Android natives; `RC-PREP` commits those changes on the release branch via `scripts/rc-prep-natives.sh`. iOS natives aren't a workflow input. Refresh them on a Mac first (see [iOS framework verification](#ios-framework-verification)).
 
-The release branch freezes at this point (`releases/<major>.x.x/<major>.<minor>.x/<version>`, e.g. `releases/7.x.x/7.0.x/7.0.4-rc.1`). Every later job in this run checks out that branch tip. Fixes pushed to the base branch do not reach the in-flight RC. Push RC fixes to the release branch, then re-dispatch this workflow (or, for smoke-only, `rc-smoke.yml`).
+The release branch freezes at this point (`releases/<major>.x.x/<major>.<minor>.x/<version>`, e.g. `releases/7.x.x/7.0.x/7.0.4-rc.1`). Every later job in this run checks out that branch tip. Fixes pushed to the base branch do not reach the in-flight RC. Push RC fixes to the release branch, then re-dispatch this workflow. Once the RC is on nuget.org, any change other than `CHANGELOG.md` or `README.md` fails the smoke post-tag check, so ship it as `rc.N+1`.
 
 ## Step 2: wait for the automated gates
 
@@ -179,7 +179,9 @@ A human merges. Org rules block bot merges. The merge needs all checks green and
 
 `release.yml` also has a `workflow_dispatch` entry point for recovery. It takes `version` (must match `Directory.Build.props` on the selected ref), `dry_run`, and `allow_existing_nuget`. A non-dry-run dispatch must run from `main`.
 
-By default the validate job fails if the tag already exists or `AppsFlyer.Maui <version>` is already on nuget.org. Set `allow_existing_nuget=true` only when the packages reached nuget.org but a later step (usually the GitHub release) failed, and you need to finish the release.
+If the packages reached nuget.org and only `create-github-release` failed, use **Re-run failed jobs** on the original `release.yml` run first. It reruns only the failed job, so nothing is repacked or pushed again.
+
+By default the validate job fails if the tag already exists or any of the three packages is already on nuget.org for that version. Set `allow_existing_nuget=true` only when a rerun of the original run isn't possible and you need to finish the release.
 
 - It turns off the "already on nuget.org" duplicate-version check for a production run, and the run logs a warning instead. The tag check is unchanged.
 - Before the push, the publish job downloads each published package (`AppsFlyer.Maui.Bindings.Android`, `AppsFlyer.Maui.Bindings.iOS`, `AppsFlyer.Maui`) and compares SHA-512 hashes of the package files, excluding nuget.org's `.signature.p7s`, against the package built in this run. A mismatch fails the run with `built in this run differs from the package published on nuget.org`. Run it from the same commit that produced the original publish. A package that isn't on nuget.org yet (404) is pushed normally.
@@ -211,7 +213,8 @@ To check the package contents locally without CI, run `make pack`. It writes thr
 Diagnose before you bump.
 
 - **The RC on nuget.org is broken** (missing native binding, bad package layout, SDK regression): bump to `rc.N+1` and rerun step 1. The old RC stays on NuGet but is superseded.
-- **Only the test harness is broken** (smoke plan, runner script, smoke app, workflow YAML): push the fix to the release branch, then rerun `rc-smoke.yml` with the same RC version and release branch. A fresh `rc-smoke/nuget.org` check posts on the new tip, and you reapply the promote label.
+- **Only the test harness is broken** (smoke plan, runner script, smoke app, workflow YAML): fix it on the release branch and ship it as `rc.N+1`. The post-tag check fails any rerun of the same RC once files other than `CHANGELOG.md` or `README.md` changed after the tag.
+- **A flake with no code change** (emulator, network, indexing): rerun `rc-smoke.yml` with the same RC version and release branch. A fresh `rc-smoke/nuget.org` check posts on the tip, and you reapply the promote label.
 
 ### Smoke is skipped
 
@@ -221,7 +224,7 @@ Diagnose before you bump.
 ### Production publish rejected or recovered
 
 - `Production publish must be dispatched from main`: see [Release gates](#release-gates). Dispatch from `main`.
-- `AppsFlyer.Maui <version> is already on nuget.org` or `Tag <version> already exists`: the version is spent. If the packages are live and only the GitHub release is missing, use [`allow_existing_nuget`](#production-recovery-allow_existing_nuget). Otherwise bump the version.
+- `AppsFlyer.Maui <version> is already on nuget.org` or `Tag <version> already exists`: the version is spent. If the packages are live and only the GitHub release is missing, use **Re-run failed jobs** on the original run, then [`allow_existing_nuget`](#production-recovery-allow_existing_nuget) if that isn't possible. Otherwise bump the version.
 
 ### Promote fails on the SHA check
 
