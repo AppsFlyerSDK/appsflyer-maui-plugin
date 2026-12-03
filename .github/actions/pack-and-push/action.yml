@@ -26,7 +26,7 @@ inputs:
   allow_existing_nuget:
     description: >-
       When 'true', verify any already-published packages match local build contents
-      before pushing with --skip-duplicate (recovery mode)
+      before pushing (recovery mode). Pushes always use --skip-duplicate.
     required: false
     default: 'false'
 
@@ -148,11 +148,9 @@ runs:
           done
         fi
 
-        push_args=()
-        if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
-          push_args=(--skip-duplicate)
-        fi
+        # Fresh dispatches already fail validation on an existing version, so a duplicate here means
+        # "Re-run failed jobs" after a partial publish (same commit): skip what's live, push the rest.
         for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
           dotnet nuget push "artifacts/nuget/$id.$VERSION.nupkg" \
-            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json ${push_args[@]+"${push_args[@]}"}
+            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
         done

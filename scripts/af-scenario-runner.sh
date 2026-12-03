@@ -767,8 +767,14 @@ validate_check() {
       evidence="No forbidden patterns found"
       while IFS= read -r forbidden_pattern; do
         forbidden_pattern=$(echo "$forbidden_pattern" | jq -r '.')
-        local found
-        found=$(grep "$grep_mode" -e "$forbidden_pattern" "$log_file" 2>/dev/null | head -1 || true)
+        local found rc=0
+        found=$(grep "$grep_mode" -m1 -e "$forbidden_pattern" "$log_file" 2>/dev/null) || rc=$?
+        # grep rc 1 = no match; rc >1 (bad regex, missing log) must not read as "absent".
+        if [[ $rc -gt 1 ]]; then
+          status="FAIL"
+          evidence="grep error (rc=${rc}) for pattern: ${forbidden_pattern}"
+          break
+        fi
         if [[ -n "$found" ]]; then
           status="FAIL"
           evidence="Forbidden pattern found: ${forbidden_pattern} -> $(echo "$found" | scrub_ids | head -c 200)"
@@ -793,7 +799,7 @@ validate_check() {
 
     *)
       jq -n --arg evidence "Unknown check type: ${check_type}" \
-        '{status: "WARN", evidence: $evidence}'
+        '{status: "FAIL", evidence: $evidence}'
       ;;
   esac
 }

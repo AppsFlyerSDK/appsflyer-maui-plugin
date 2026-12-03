@@ -116,7 +116,7 @@ jobs:
             esac
           }
 
-          # publish-rc pushes without --skip-duplicate, so a partial earlier publish would 409 after E2E.
+          # A new dispatch never reuses a spent version; "Re-run failed jobs" skips this job and finishes a partial publish.
           for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
             if on_nuget "$id" "$VERSION"; then
               echo "::error::$id $VERSION is already on nuget.org. Bump to the next rc.N."

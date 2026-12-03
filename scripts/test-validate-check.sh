@@ -77,7 +77,7 @@ count_check='{"id":"c1","type":"count_matches","pattern":{"android":"response co
 PLATFORM=android; expect PASS "count_matches android pattern (2 >= 2)" "$(validate_check "$tmp" "$count_check")"
 PLATFORM=ios;     expect FAIL "count_matches ios pattern (1 < 2)" "$(validate_check "$tmp" "$count_check")"
 
-# 6. Empty / missing pattern must fail closed (never PASS), even with fail_action warn.
+# 6. Empty / missing pattern, grep errors, and unknown types must fail closed (never PASS), even with fail_action warn.
 for t in log_contains count_matches regex_match; do
   PLATFORM=ios
   expect FAIL "$t missing platform key" "$(validate_check "$tmp" '{"id":"m1","type":"'$t'","pattern":{"android":"response"},"fail_action":"warn"}')"
@@ -89,6 +89,9 @@ done
 expect FAIL "absent empty patterns list" "$(validate_check "$tmp" '{"id":"m5","type":"absent","patterns":[]}')"
 expect FAIL "absent no patterns key" "$(validate_check "$tmp" '{"id":"m6","type":"absent"}')"
 expect FAIL "absent empty-string pattern" "$(validate_check "$tmp" '{"id":"m7","type":"absent","patterns":["nothing-here",""]}')"
+expect FAIL "absent invalid regex" "$(validate_check "$tmp" '{"id":"m8","type":"absent","regex":true,"patterns":["(unclosed"]}')"
+expect FAIL "absent missing log file" "$(validate_check "${tmp}.missing" '{"id":"m9","type":"absent","patterns":["anything"]}')"
+expect FAIL "unknown check type" "$(validate_check "$tmp" '{"id":"m10","type":"regex_matc","pattern":"response"}')"
 
 # 7. suppressed_event_no_http from the real plan against sample logs.
 sup_check=$(jq -c '[.phases[].checks[] | select(.id=="suppressed_event_no_http")][0]' "$plan")

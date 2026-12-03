@@ -179,13 +179,12 @@ A human merges. Org rules block bot merges. The merge needs all checks green and
 
 `release.yml` also has a `workflow_dispatch` entry point for recovery. It takes `version` (must match `Directory.Build.props` on the selected ref), `dry_run`, and `allow_existing_nuget`. A non-dry-run dispatch must run from `main`.
 
-If the packages reached nuget.org and only `create-github-release` failed, use **Re-run failed jobs** on the original `release.yml` run first. It reruns only the failed job, so nothing is repacked or pushed again.
+If the packages reached nuget.org and only `create-github-release` failed, use **Re-run failed jobs** on the original `release.yml` run first. It reruns only the failed job, so nothing is repacked or pushed again. The same works when the publish job failed after pushing some of the packages: the rerun repacks the same commit and pushes with `--skip-duplicate`, so nuget.org keeps what's live and gets the rest. RC runs behave the same way.
 
 By default the validate job fails if the tag already exists or any of the three packages is already on nuget.org for that version. Set `allow_existing_nuget=true` only when a rerun of the original run isn't possible and you need to finish the release.
 
 - It turns off the "already on nuget.org" duplicate-version check for a production run, and the run logs a warning instead. The tag check is unchanged.
 - Before the push, the publish job downloads each published package (`AppsFlyer.Maui.Bindings.Android`, `AppsFlyer.Maui.Bindings.iOS`, `AppsFlyer.Maui`) and compares SHA-512 hashes of the package files, excluding nuget.org's `.signature.p7s`, against the package built in this run. A mismatch fails the run with `built in this run differs from the package published on nuget.org`. Run it from the same commit that produced the original publish. A package that isn't on nuget.org yet (404) is pushed normally.
-- The push uses `--skip-duplicate`, so nuget.org keeps packages it already has.
 - Any dispatcher with write access can set it, and there's no approval gate. Tell the release owner before you use it.
 
 ## Dry run
