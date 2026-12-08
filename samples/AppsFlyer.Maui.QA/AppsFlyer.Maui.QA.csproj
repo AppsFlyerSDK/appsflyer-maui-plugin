@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android;net10.0-ios26.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>AppsFlyer.Maui.QA</RootNamespace>
+    <ApplicationId>com.appsflyer.engagement</ApplicationId>
+    <ApplicationTitle>AF QA MAUI</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <!-- androidx.tracing (via AF Android SDK deps) declares minSdk 23. -->
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
+    <AndroidManifest Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">..\shared\Platforms\Android\AndroidManifest.xml</AndroidManifest>
+    <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <ValidateXcodeVersion>false</ValidateXcodeVersion>
+    <MtouchLink>None</MtouchLink>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1422</NoWarn>
+    <!-- adb install needs embed; override with -p:EmbedAssembliesIntoApk=false for faster IDE Debug. -->
+    <EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="..\shared\Resources\AppIcon\appicon.svg" ForegroundFile="..\shared\Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
+    <MauiSplashScreen Include="..\shared\Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AppsFlyer.Maui\AppsFlyer.Maui.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <Compile Include="..\shared\Platforms\Android\*.cs" Link="Platforms\Android\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <Compile Include="..\shared\Platforms\iOS\*.cs" Link="Platforms\iOS\%(Filename)%(Extension)" />
+    <None Include="..\shared\Platforms\iOS\Info.plist" Link="Platforms\iOS\Info.plist" LogicalName="Info.plist" />
+    <PartialAppManifest Include="..\shared\Platforms\iOS\Info.plist" />
+  </ItemGroup>
+
+  <Import Project="..\shared\QaEnv.targets" />
+</Project>

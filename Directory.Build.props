@@ -1,16 +1,31 @@
 <Project>
   <PropertyGroup>
-    <Version>7.0.4-preview.1</Version>
+    <Version>7.1.0</Version>
     <Authors>AppsFlyer</Authors>
     <Company>AppsFlyer</Company>
-    <Copyright>Copyright (c) AppsFlyer Ltd.</Copyright>
+    <Copyright>Copyright (c) AppsFlyer Ltd. 2026</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/AppsFlyerSDK/appsflyer-maui-plugin</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/AppsFlyerSDK/appsflyer-maui-plugin</PackageProjectUrl>
+    <PackageTags>appsflyer;maui;android;ios;attribution;analytics</PackageTags>
+    <!-- Link beats duplicating CHANGELOG into every pack; GitHub release still uses CHANGELOG.md. -->
+    <PackageReleaseNotes>See https://github.com/AppsFlyerSDK/appsflyer-maui-plugin/blob/main/CHANGELOG.md</PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Isolate AFCiNet10 restores/outputs so make ci never clobbers multi-TFM obj/project.assets.json. -->
+    <BaseIntermediateOutputPath Condition="'$(AFCiNet10)' == 'true'">obj/ci/</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(AFCiNet10)' == 'true'">bin/ci/</BaseOutputPath>
+    <DefaultItemExcludes Condition="'$(AFCiNet10)' == 'true'">$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
     <!-- Default TFM family is .NET 10. net9 is optional for side validation only; do not add it to shipping packages without an explicit decision. -->
   </PropertyGroup>
+
+  <!-- Roslynator analyzers apply only to first-party code projects (not generated bindings or samples).
+       PrivateAssets: analyzers stay local for `make alinter` / IDE; never flow into the AppsFlyer.Maui nupkg deps. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'AppsFlyer.Maui' Or '$(MSBuildProjectName)' == 'RpcCodegen' Or '$(MSBuildProjectName)' == 'AppsFlyer.Maui.Tests'">
+    <PackageReference Include="Roslynator.Analyzers" Version="5.0.1" PrivateAssets="all" />
+    <PackageReference Include="Roslynator.Formatting.Analyzers" Version="5.0.1" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

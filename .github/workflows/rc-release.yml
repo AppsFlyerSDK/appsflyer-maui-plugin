@@ -1,0 +1,722 @@
+# Stages (appsflyer-mobile-plugin-tooling/contracts/rc-release-contract.md):
+#   RC-PREP     validate-release + prepare-branch + prepare-ios
+#   RC-E2E      run-ci (ci.yml) + run-e2e-android + run-e2e-ios (plugin source, .af-e2e/test-plan.json)
+#   RC-PUBLISH  publish-rc (3 packages, bindings first) + open-pr + create-prerelease
+#   RC-SMOKE    rc-smoke.yml, via workflow_run on this workflow's name
+#
+# Branch convention: releases/<major>.x.x/<major>.<minor>.x/<version>
+#   e.g. releases/7.x.x/7.0.x/7.0.4-rc.1
+#
+# Run it from the base branch (usually development) via "Use workflow from".
+#
+# Optional native inputs (empty = keep base-branch pins):
+#   android_sdk_version / android_bridge_version
+#   (af-android-sdk-base is resolved automatically from the SDK POM on https://art.af-sdk.io/android/maven/.)
+#   ios_lib_version / ios_rpc_version
+#   (prepare-ios downloads both static XCFrameworks on macOS, where codesign can verify them.)
+#
+# Secrets:
+#   NUGET_USER     nuget.org username for Trusted Publishing (OIDC → short-lived key)
+#   ENV_FILE       contents of .env (AF_DEV_KEY, AF_APPLE_APP_ID); never echoed
+#   CI_SLACK_HOOK  #mobile_releases webhook (rc-summary job)
+#
+# nuget.org: create a Trusted Publishing policy for this repo + this workflow file.
+# See https://andrewlock.net/easily-publishing-nuget-packages-from-github-actions-with-trusted-publishing/
+
+name: RC - Release Candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'RC version, X.Y.Z-rc.N (e.g. 7.0.4-rc.1)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Do not push to nuget.org or create the prerelease tag (still cuts the branch and opens the PR)'
+        required: false
+        type: boolean
+        default: true
+      android_sdk_version:
+        description: 'af-android-sdk pin (empty = keep current)'
+        required: false
+        type: string
+        default: ''
+      android_bridge_version:
+        description: 'af-android-plugin-bridge pin (empty = keep current; required with android_sdk_version)'
+        required: false
+        type: string
+        default: ''
+      ios_lib_version:
+        description: 'AppsFlyerLib release tag (empty = keep current; required with ios_rpc_version)'
+        required: false
+        type: string
+        default: ''
+      ios_rpc_version:
+        description: 'AppsFlyerRPC release tag (empty = keep current; required with ios_lib_version)'
+        required: false
+        type: string
+        default: ''
+
+concurrency:
+  group: rc-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  validate-release:
+    name: Validate inputs & compute branch
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.compute.outputs.version }}
+      base_version: ${{ steps.compute.outputs.base_version }}
+      base_branch: ${{ steps.compute.outputs.base_branch }}
+      release_branch: ${{ steps.compute.outputs.release_branch }}
+    steps:
+      - name: Validate and compute
+        id: compute
+        env:
+          VERSION: ${{ inputs.version }}
+          BASE_BRANCH: ${{ github.ref_name }}
+          IOS_LIB: ${{ inputs.ios_lib_version }}
+          IOS_RPC: ${{ inputs.ios_rpc_version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            echo "::error::version must be X.Y.Z-rc.N (e.g. 7.0.4-rc.1); got '$VERSION'"
+            exit 1
+          fi
+          # Fail before the release branch is cut, not in prepare-ios after it was pushed.
+          if [[ -z "$IOS_LIB" && -n "$IOS_RPC" ]] || [[ -n "$IOS_LIB" && -z "$IOS_RPC" ]]; then
+            echo "::error::Set both ios_lib_version and ios_rpc_version, or neither"
+            exit 1
+          fi
+          if [[ "$BASE_BRANCH" == releases/* ]]; then
+            echo "::error::Dispatch from the base branch (e.g. development), not from $BASE_BRANCH"
+            exit 1
+          fi
+
+          BASE_VERSION="${VERSION%-rc.*}"
+          MAJOR="${BASE_VERSION%%.*}"
+          MAJOR_MINOR="$(echo "$BASE_VERSION" | cut -d. -f1-2)"
+          RELEASE_BRANCH="releases/${MAJOR}.x.x/${MAJOR_MINOR}.x/${VERSION}"
+
+          {
+            echo "version=$VERSION"
+            echo "base_version=$BASE_VERSION"
+            echo "base_branch=$BASE_BRANCH"
+            echo "release_branch=$RELEASE_BRANCH"
+          } >> "$GITHUB_OUTPUT"
+          echo "RC $VERSION -> $RELEASE_BRANCH (from $BASE_BRANCH)"
+
+      - name: Fail if the RC already exists on nuget.org
+        env:
+          VERSION: ${{ steps.compute.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Flat container is what `dotnet restore` reads; 404 means the ID was never pushed.
+          on_nuget() {
+            local id ver code
+            id="$(tr '[:upper:]' '[:lower:]' <<<"$1")"
+            ver="$(tr '[:upper:]' '[:lower:]' <<<"$2")"
+            code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/index.json")"
+            case "$code" in
+              200) jq -e --arg v "$ver" '.versions | index($v)' /tmp/nuget-index.json >/dev/null ;;
+              404) return 1 ;;
+              *) echo "::error::nuget.org returned HTTP $code for $1"; exit 1 ;;
+            esac
+          }
+
+          # A new dispatch never reuses a spent version; "Re-run failed jobs" skips this job and finishes a partial publish.
+          for id in AppsFlyer.Maui.Bindings.Android AppsFlyer.Maui.Bindings.iOS AppsFlyer.Maui; do
+            if on_nuget "$id" "$VERSION"; then
+              echo "::error::$id $VERSION is already on nuget.org. Bump to the next rc.N."
+              exit 1
+            fi
+          done
+          echo "No package for $VERSION is on nuget.org"
+
+      - name: Write RC context for rc-smoke
+        env:
+          VERSION: ${{ steps.compute.outputs.version }}
+          RELEASE_BRANCH: ${{ steps.compute.outputs.release_branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          mkdir -p rc-context
+          jq -n --arg version "$VERSION" --arg release_branch "$RELEASE_BRANCH" --arg dry_run "$DRY_RUN" \
+            '{version: $version, release_branch: $release_branch, dry_run: ($dry_run == "true")}' > rc-context/rc-context.json
+          cat rc-context/rc-context.json
+
+      - name: Upload RC context
+        uses: actions/upload-artifact@v6
+        with:
+          name: rc-context
+          path: rc-context/rc-context.json
+          if-no-files-found: error
+          retention-days: 7
+
+  prepare-branch:
+    name: Create release branch & bump versions
+    needs: validate-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      head_sha: ${{ steps.push.outputs.head_sha }}
+    env:
+      VERSION: ${{ needs.validate-release.outputs.version }}
+      BASE_VERSION: ${{ needs.validate-release.outputs.base_version }}
+      REL_BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+    steps:
+      - name: Checkout base branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.validate-release.outputs.base_branch }}
+          fetch-depth: 0
+
+      - name: Create or check out release branch
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin "$REL_BRANCH" >/dev/null 2>&1; then
+            echo "Release branch exists on remote; checking it out."
+            git fetch origin "$REL_BRANCH:$REL_BRANCH"
+            git checkout "$REL_BRANCH"
+          else
+            git checkout -b "$REL_BRANCH"
+          fi
+
+      - name: Read current version
+        id: current
+        run: |
+          set -euo pipefail
+          OLD="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
+          if [[ -z "$OLD" ]]; then
+            echo "::error::Directory.Build.props has no <Version> to update"
+            exit 1
+          fi
+          echo "Current version: $OLD"
+          echo "old=$OLD" >> "$GITHUB_OUTPUT"
+
+      - name: Bump Directory.Build.props
+        run: |
+          set -euo pipefail
+          sed -i -E "0,/<Version>[^<]*<\/Version>/s||<Version>${VERSION}</Version>|" Directory.Build.props
+          grep -n "<Version>" Directory.Build.props
+
+      - name: Bump README version lines
+        env:
+          OLD: ${{ steps.current.outputs.old }}
+        run: |
+          set -euo pipefail
+          # Only lines that name the package, so native SDK versions elsewhere stay put.
+          if [[ "$OLD" != "$VERSION" ]]; then
+            OLD_RE="$(printf '%s' "$OLD" | sed 's/[.[\*^$/]/\\&/g')"
+            sed -i -E "/AppsFlyer\.Maui/ s/${OLD_RE}/${VERSION}/g" README.md
+          fi
+          if ! grep -F "AppsFlyer.Maui" README.md | grep -qF "$VERSION"; then
+            echo "::error::README.md has no AppsFlyer.Maui line carrying $OLD to bump"
+            exit 1
+          fi
+          grep -nF "$VERSION" README.md
+
+      - name: Update CHANGELOG.md
+        run: |
+          set -euo pipefail
+          FILE=CHANGELOG.md
+          [[ -f "$FILE" ]] || printf '# Changelog\n' > "$FILE"
+          BASE_RE="${BASE_VERSION//./\\.}"
+          # Reuse this base version's entry (rc.N-1, -preview, or bare) so RC bumps
+          # don't stack duplicate sections; otherwise insert a new one on top.
+          HEADING_RE="^## ${BASE_RE}(-[0-9A-Za-z.]+)?[[:space:]]*$"
+          if grep -qE "$HEADING_RE" "$FILE"; then
+            sed -i -E "0,/${HEADING_RE}/s//## ${VERSION}/" "$FILE"
+          else
+            ENTRY="## ${VERSION}\n\nRelease date: *$(date -u +%Y-%m-%d)*\n\n- TODO: Add specific changes before merging\n"
+            awk -v entry="$ENTRY" '
+              !done && /^## / { printf "%s\n", entry; done = 1 }
+              { print }
+              END { if (!done) printf "\n%s", entry }
+            ' "$FILE" > "$FILE.tmp"
+            mv "$FILE.tmp" "$FILE"
+          fi
+          sed -n '1,15p' "$FILE"
+
+      - name: Bump native Android pins
+        env:
+          ANDROID_SDK: ${{ inputs.android_sdk_version }}
+          ANDROID_BRIDGE: ${{ inputs.android_bridge_version }}
+        run: bash scripts/rc-prep-natives.sh
+
+      - name: Commit & push
+        id: push
+        run: |
+          set -euo pipefail
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git add Directory.Build.props README.md CHANGELOG.md \
+              native/android/shim/build.gradle.kts \
+              src/AppsFlyer.Maui.Bindings.Android/AppsFlyer.Maui.Bindings.Android.csproj
+            git commit -m "chore: prepare RC ${VERSION}"
+          else
+            echo "No changes to commit"
+          fi
+          git push --set-upstream origin "$REL_BRANCH"
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # Separate job because codesign is macOS-only, while prepare-branch's GNU sed is Linux-only.
+  # Always runs (on Ubuntu when there's no iOS input) so its head_sha and pins feed every later job.
+  prepare-ios:
+    name: Refresh iOS XCFrameworks & read native pins
+    needs: [validate-release, prepare-branch]
+    runs-on: ${{ (inputs.ios_lib_version != '' && inputs.ios_rpc_version != '') && 'macos-15' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      head_sha: ${{ steps.push.outputs.head_sha }}
+      android_sdk: ${{ steps.pins.outputs.android_sdk }}
+      android_bridge: ${{ steps.pins.outputs.android_bridge }}
+      ios_lib: ${{ steps.pins.outputs.ios_lib }}
+      ios_rpc: ${{ steps.pins.outputs.ios_rpc }}
+    env:
+      VERSION: ${{ needs.validate-release.outputs.version }}
+      REL_BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-branch.outputs.head_sha }}
+
+      - name: Refresh iOS XCFrameworks
+        if: inputs.ios_lib_version != '' && inputs.ios_rpc_version != ''
+        env:
+          IOS_LIB: ${{ inputs.ios_lib_version }}
+          IOS_RPC: ${{ inputs.ios_rpc_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/rc-prep-natives.sh
+
+      - name: Read native pins
+        id: pins
+        run: bash scripts/native-pins.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Commit & push
+        id: push
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain -- native/ios)" ]]; then
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git config user.name "github-actions[bot]"
+            git add native/ios/VERSIONS.md native/ios/frameworks/lib native/ios/frameworks/rpc-static
+            git commit -m "chore: refresh iOS XCFrameworks for RC ${VERSION}"
+            # Fast-forward only: fails if anything landed on the branch after prepare-branch.
+            git push origin "HEAD:refs/heads/${REL_BRANCH}"
+          else
+            echo "No iOS changes to commit"
+          fi
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  run-ci:
+    name: Lint, Test & Build (ci.yml)
+    needs: [validate-release, prepare-ios]
+    permissions:
+      contents: read
+      checks: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare-ios.outputs.head_sha }}
+
+  run-e2e-android:
+    name: RC-E2E Android
+    needs: [validate-release, prepare-ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-ios.outputs.head_sha }}
+
+      - name: Setup Android runner
+        uses: ./.github/actions/setup-android-runner
+        with:
+          env_file: ${{ secrets.ENV_FILE }}
+
+      # Build before boot so MSBuild/aapt2 servers don't compete with the emulator for RAM.
+      - name: Build QA app
+        env:
+          EMBED_ASSEMBLIES: 'true'
+        run: |
+          eval "$(jq -r '.config.android.build_cmd' .af-e2e/test-plan.json)"
+          dotnet build-server shutdown
+          df -h /
+
+      # Use the runner's preinstalled SDK (/usr/local/lib/android/sdk). Do not use
+      # android-actions/setup-android: it still installs the removed `tools` package.
+      - name: Run E2E on Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          # -dns-server: the emulator namespace can't reach systemd-resolved at 127.0.0.53.
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
+          disable-animations: true
+          # Each line runs as its own `sh -c`; keep shell constructs on one line.
+          script: |
+            bash scripts/af-scenario-runner.sh --platform android --plan .af-e2e/test-plan.json
+
+      - name: Upload E2E reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rc-e2e-android-${{ github.run_number }}
+          path: .af-e2e/reports/
+          retention-days: 30
+
+  run-e2e-ios:
+    name: RC-E2E iOS
+    needs: [validate-release, prepare-ios]
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-ios.outputs.head_sha }}
+
+      - name: Select Xcode 26
+        run: bash scripts/select-xcode26.sh
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      # Multi-TFM graph still pulls Bindings.Android on macOS; android packs are installable here.
+      - name: Install .NET workloads
+        run: dotnet workload install ios maui-ios android maui-android
+
+      - name: Boot iOS simulator (plain iPhone, newest iOS 17/18)
+        run: bash scripts/boot-ios-sim.sh
+
+      - name: Write .env
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: bash scripts/write-env.sh
+
+      - name: Build and run E2E on iOS simulator
+        run: bash scripts/af-scenario-runner.sh --platform ios --plan .af-e2e/test-plan.json --build
+
+      - name: Dump simulator state (debug)
+        if: failure()
+        run: |
+          xcrun simctl list devices booted || true
+          xcrun simctl spawn "$IOS_SIMULATOR_UDID" log show --last 90s --style compact 2>/dev/null \
+            | grep -E "Opening URL|openURL|launchservices|com.appsflyer.engagement" | tail -200 || true
+
+      - name: Upload E2E reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rc-e2e-ios-${{ github.run_number }}
+          path: .af-e2e/reports/
+          retention-days: 30
+
+  # Pack on macOS (iOS binding needs Xcode, Android binding needs the Android
+  # SDK + JDK for the gradle shim). Push bindings before AppsFlyer.Maui so its
+  # dependencies resolve the moment it is listed.
+  publish-rc:
+    name: Publish RC to nuget.org
+    needs: [validate-release, prepare-ios, run-ci, run-e2e-android, run-e2e-ios]
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-ios.outputs.head_sha }}
+
+      - name: Pack and publish RC
+        uses: ./.github/actions/pack-and-push
+        with:
+          version: ${{ needs.validate-release.outputs.version }}
+          artifact_name: rc-nupkgs-${{ needs.validate-release.outputs.version }}
+          retention_days: '30'
+          dry_run: ${{ inputs.dry_run && 'true' || 'false' }}
+          nuget_user: ${{ secrets.NUGET_USER }}
+
+  open-pr:
+    name: Open or update release PR
+    needs: [validate-release, prepare-ios, publish-rc]
+    # Soft-fail: a PR glitch must not fail the parent after nuget.org push (rc-smoke keys off success).
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Create or update PR
+        uses: actions/github-script@v8
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          BASE_VERSION: ${{ needs.validate-release.outputs.base_version }}
+          RELEASE_BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          script: |
+            const { VERSION, BASE_VERSION, RELEASE_BRANCH, DRY_RUN } = process.env;
+            const { owner, repo } = context.repo;
+            const title = `Release ${BASE_VERSION}`;
+            const published = DRY_RUN === 'true'
+              ? `RC \`${VERSION}\` was a **dry run** (not pushed to nuget.org).`
+              : `RC \`${VERSION}\` is on nuget.org: AppsFlyer.Maui, AppsFlyer.Maui.Bindings.Android, AppsFlyer.Maui.Bindings.iOS.`;
+            const body = `### Release ${BASE_VERSION}\n\n${published}\n\n` +
+              `Promotion needs a green \`rc-smoke/nuget.org\` check on this branch head, then the \`pass QA ready for deploy\` label.\n\n` +
+              `This PR was opened by the RC workflow.`;
+            const { data: prs } = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${RELEASE_BRANCH}` });
+            if (prs.length > 0) {
+              await github.rest.pulls.update({ owner, repo, pull_number: prs[0].number, title, body });
+              core.info(`Updated PR #${prs[0].number}`);
+            } else {
+              const { data: pr } = await github.rest.pulls.create({ owner, repo, head: RELEASE_BRANCH, base: 'main', title, body, maintainer_can_modify: true });
+              core.info(`Opened PR #${pr.number}`);
+            }
+
+  create-prerelease:
+    name: Create GitHub prerelease
+    needs: [validate-release, prepare-ios, publish-rc]
+    # Required on real publishes: rc-smoke.yml anchors post-tag diff checks on refs/tags/$VERSION.
+    # Skipped on dry runs so a dry run never cuts an immovable tag ahead of the real publish.
+    if: inputs.dry_run != true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Write release notes
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          REPO: ${{ github.repository }}
+          RELEASE_BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+        run: |
+          cat > release_notes.md <<EOF
+          # AppsFlyer MAUI plugin - release candidate $VERSION
+
+          Pre-release for QA. Don't use it in production.
+
+          Changes: [CHANGELOG.md](https://github.com/$REPO/blob/$RELEASE_BRANCH/CHANGELOG.md)
+
+          ## Try it
+
+          \`\`\`bash
+          dotnet add package AppsFlyer.Maui --version $VERSION
+          \`\`\`
+          EOF
+
+      - name: Create GitHub prerelease
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ needs.validate-release.outputs.version }}
+          target_commitish: ${{ needs.prepare-ios.outputs.head_sha }}
+          name: Release Candidate ${{ needs.validate-release.outputs.version }}
+          body_path: release_notes.md
+          prerelease: true
+
+  # Summary + Slack notification (CI_SLACK_HOOK matches RN; format matches #mobile_releases bots).
+  rc-summary:
+    name: RC summary & notify
+    needs: [validate-release, run-ci, prepare-branch, prepare-ios, run-e2e-android, run-e2e-ios, publish-rc, open-pr, create-prerelease]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate-release.outputs.version }}
+      BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      VALIDATE: ${{ needs.validate-release.result }}
+      CI: ${{ needs.run-ci.result }}
+      PREPARE: ${{ needs.prepare-branch.result }}
+      PREPARE_IOS: ${{ needs.prepare-ios.result }}
+      E2E_ANDROID: ${{ needs.run-e2e-android.result }}
+      E2E_IOS: ${{ needs.run-e2e-ios.result }}
+      PUBLISH: ${{ needs.publish-rc.result }}
+      PR: ${{ needs.open-pr.result }}
+      PRERELEASE: ${{ needs.create-prerelease.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      REPO: ${{ github.repository }}
+      ANDROID_SDK: ${{ needs.prepare-ios.outputs.android_sdk }}
+      ANDROID_BRIDGE: ${{ needs.prepare-ios.outputs.android_bridge }}
+      IOS_LIB: ${{ needs.prepare-ios.outputs.ios_lib }}
+      IOS_RPC: ${{ needs.prepare-ios.outputs.ios_rpc }}
+    steps:
+      - name: Write RC summary & build Slack message
+        id: summary
+        env:
+          CI_SLACK_HOOK: ${{ secrets.CI_SLACK_HOOK }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## RC $VERSION (dry_run=$DRY_RUN)"
+            echo ""
+            echo "| Stage | Result |"
+            echo "| --- | --- |"
+            echo "| RC-PREP validate | $VALIDATE |"
+            echo "| RC-PREP branch | $PREPARE |"
+            echo "| RC-PREP iOS frameworks | $PREPARE_IOS |"
+            echo "| Lint, Test & Build | $CI |"
+            echo "| RC-E2E Android | $E2E_ANDROID |"
+            echo "| RC-E2E iOS | $E2E_IOS |"
+            echo "| RC-PUBLISH | $PUBLISH |"
+            echo "| Release PR | $PR |"
+            echo "| Prerelease tag | $PRERELEASE |"
+            echo ""
+            echo "rc-smoke.yml runs next via workflow_run and posts \`rc-smoke/nuget.org\` on the release branch head."
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+          # open-pr is soft-fail (continue-on-error); create-prerelease is hard-required on real
+          # publishes (rc-smoke anchors on refs/tags/$VERSION) and skipped on dry runs.
+          HARD_OK=true
+          for r in "$VALIDATE" "$PREPARE" "$PREPARE_IOS" "$CI" "$E2E_ANDROID" "$E2E_IOS" "$PUBLISH"; do
+            if [[ "$r" != "success" ]]; then HARD_OK=false; fi
+          done
+          if [[ "$DRY_RUN" != "true" && "$PRERELEASE" != "success" ]]; then
+            HARD_OK=false
+          fi
+          echo "hard_ok=$HARD_OK" >> "$GITHUB_OUTPUT"
+          if [[ -n "${CI_SLACK_HOOK:-}" ]]; then
+            echo "has_slack_hook=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_slack_hook=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          icon() {
+            case "$1" in
+              success) echo ":white_check_mark:" ;;
+              failure) echo ":x:" ;;
+              skipped) echo ":fast_forward:" ;;
+              cancelled) echo ":no_entry_sign:" ;;
+              *) echo ":grey_question:" ;;
+            esac
+          }
+          FENCE=":dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet:"
+          VER="${VERSION:-unknown}"
+          CHECKS="*Pre-publish checks:*
+          $(icon "$CI") Lint, Test & Build: $CI
+          $(icon "$E2E_IOS") RC-E2E iOS: $E2E_IOS
+          $(icon "$E2E_ANDROID") RC-E2E Android: $E2E_ANDROID"
+          {
+            echo "text<<SLACKEOF"
+            if [[ "$HARD_OK" == "true" ]]; then
+              echo "$FENCE"
+              echo "<!here>"
+              echo ""
+              if [[ "$DRY_RUN" == "true" ]]; then
+                echo ":test_tube: *[DRY RUN]* *MAUI Plugin Release Candidate:*"
+                echo "AppsFlyer.Maui: $VER pipeline completed (not published to nuget.org)."
+              else
+                echo "*MAUI Plugin Release Candidate:*"
+                echo "AppsFlyer.Maui: $VER is ready for QA testing."
+              fi
+              echo ""
+              echo "$CHECKS"
+              echo ""
+              if [[ "$DRY_RUN" != "true" ]]; then
+                echo ":hourglass_flowing_sand: Smoke (\`rc-smoke/nuget.org\`) will auto-run once $VER appears on nuget.org (typically 1-5 min)."
+                echo ""
+                echo "*Installation:*"
+                echo "\`\`\`"
+                echo "dotnet add package AppsFlyer.Maui --version $VER"
+                echo "\`\`\`"
+                echo ""
+              fi
+              echo "*Sources:*"
+              if [[ -n "$BRANCH" ]]; then
+                echo ":github: Branch: <https://github.com/$REPO/tree/$BRANCH>"
+                if [[ "$DRY_RUN" != "true" ]]; then
+                  echo ":github: Prerelease: <https://github.com/$REPO/releases/tag/$VER>"
+                fi
+              fi
+              echo ":github: Run: <$RUN_URL>"
+              if [[ "$DRY_RUN" != "true" ]]; then
+                echo ":nuget: <https://www.nuget.org/packages/AppsFlyer.Maui/$VER>"
+              fi
+              echo ""
+              echo "*Changes and fixes:*"
+              echo "Check CHANGELOG.md for details"
+              echo ""
+              echo "*Linked tickets and issues:*"
+              echo "No assigned fix version found"
+              echo ""
+              echo "*Native SDKs:*"
+              echo ":android: AppsFlyer SDK ${ANDROID_SDK:-unknown}"
+              echo ":gear: af-android-plugin-bridge ${ANDROID_BRIDGE:-unknown}"
+              echo ":apple_company: AppsFlyerLib ${IOS_LIB:-unknown} / AppsFlyerRPC ${IOS_RPC:-unknown}"
+              echo ""
+              echo "$FENCE"
+            else
+              echo "<!here>"
+              if [[ "$VALIDATE" != "success" ]]; then
+                FAILED_AT="validate-release"
+              elif [[ "$PREPARE" != "success" ]]; then
+                FAILED_AT="prepare-branch"
+              elif [[ "$PREPARE_IOS" != "success" ]]; then
+                FAILED_AT="prepare-ios"
+              elif [[ "$CI" != "success" || "$E2E_ANDROID" != "success" || "$E2E_IOS" != "success" ]]; then
+                failed_checks=()
+                [[ "$CI" != "success" ]] && failed_checks+=("run-ci")
+                [[ "$E2E_ANDROID" != "success" ]] && failed_checks+=("run-e2e-android")
+                [[ "$E2E_IOS" != "success" ]] && failed_checks+=("run-e2e-ios")
+                FAILED_AT="$(IFS=', '; echo "${failed_checks[*]}")"
+              elif [[ "$PUBLISH" != "success" ]]; then
+                FAILED_AT="publish-rc"
+              else
+                FAILED_AT="create-prerelease"
+              fi
+              echo ":warning: *MAUI RC failed at \`$FAILED_AT\`*"
+              echo ""
+              echo "Version: $VER"
+              [[ -n "$BRANCH" ]] && echo "Branch: $BRANCH"
+              echo "Run: <$RUN_URL>"
+              echo ""
+              echo "$CHECKS"
+              echo ""
+              echo "*Downstream:*"
+              echo "• rc-publish: $PUBLISH"
+              echo "• create-prerelease: $PRERELEASE"
+            fi
+            echo "SLACKEOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Send Slack notification
+        if: steps.summary.outputs.has_slack_hook == 'true'
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        continue-on-error: true
+        with:
+          webhook: ${{ secrets.CI_SLACK_HOOK }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ${{ toJSON(steps.summary.outputs.text) }}
+            }
+
+      - name: Enforce release status
+        env:
+          HARD_OK: ${{ steps.summary.outputs.hard_ok }}
+        run: |
+          if [[ "$HARD_OK" != "true" ]]; then
+            echo "::error::RC release did not complete"
+            exit 1
+          fi
+          if [[ "$PR" != "success" ]]; then
+            echo "::warning::open-pr ($PR) soft-failed; publish still ok"
+          fi
+          echo "RC release completed"

@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    Intentionally does NOT import the repo-root Directory.Build.props. This app consumes AppsFlyer.Maui
+    from a NuGet feed like an external customer would, so repo-wide version, analyzer, and
+    obj/bin isolation settings must not leak in.
+  -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

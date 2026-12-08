@@ -2,17 +2,22 @@
 
   <PropertyGroup>
     <!-- Align iOS TFM with Bindings.iOS (net10.0-ios26.0 / Xcode 26 platform pack). -->
-    <TargetFrameworks>net10.0;net10.0-android;net10.0-ios26.0</TargetFrameworks>
-    <RootNamespace>AppsFlyer.Maui</RootNamespace>
-    <AssemblyName>AppsFlyer.Maui</AssemblyName>
-    <PackageId>AppsFlyer.Maui</PackageId>
+    <!-- AFCiNet10: ubuntu CI has no android/ios workloads; keep the shared TFM only. -->
+    <TargetFrameworks Condition="'$(AFCiNet10)' == 'true'">net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(AFCiNet10)' != 'true'">net10.0;net10.0-android;net10.0-ios26.0</TargetFrameworks>
+    <IsPackable Condition="'$(AFCiNet10)' == 'true'">false</IsPackable>
     <Description>AppsFlyer SDK for .NET MAUI (Android and iOS) via the SDK 7 RPC bridge.</Description>
-    <IsPackable>true</IsPackable>
-    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <!-- Consumer README/icon only on the facade nupkg (not Bindings.*). -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>nuget-icon.png</PackageIcon>
+    <!-- Trim/AOT analyzers on: RPC params go through RpcJson (no reflection) so trimmed iOS Release stays safe. -->
+    <IsAotCompatible>true</IsAotCompatible>
     <!-- androidx.tracing (AF Android SDK graph) declares minSdk 23. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
     <!-- iOS 15.0+: AppsFlyerRPC uses Swift concurrency; min 13 weak-links libswift_Concurrency and SIGSEGVs (spike). -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <!-- net10.0 hosts the shared facade for unit tests; platform APIs are gated at call sites. -->
+    <NoWarn Condition="'$(TargetFramework)' == 'net10.0'">$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
@@ -33,9 +38,22 @@
     <None Include="Platforms\iOS\**\*" />
   </ItemGroup>
 
-  <!-- Phase-1 sample exercises RpcClient before a public facade exists. -->
   <ItemGroup>
-    <InternalsVisibleTo Include="AppsFlyer.Maui.Samples.AppsFlyerTestApp" />
+    <InternalsVisibleTo Include="AppsFlyer.Maui.Tests" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\nuget-icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Core" Version="10.0.0" />
+  </ItemGroup>
+
+  <!-- Align AndroidX with MAUI 10.0.110 + Bindings.Android / Play Integrity. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
   </ItemGroup>
 
 </Project>

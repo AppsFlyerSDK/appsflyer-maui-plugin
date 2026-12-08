@@ -1,0 +1,471 @@
+{
+  "_meta": {
+    "plan_id": "maui-e2e",
+    "plugin": "maui",
+    "version": "1.0.0",
+    "description": "End-to-end test plan for the AppsFlyer .NET MAUI plugin (AppsFlyer.Maui). Runs against plugin source via the QA app (samples/AppsFlyer.Maui.QA, ProjectReference). Covers six scenarios: cold launch, background deep link, foreground deep link, custom event with parameters, identity APIs round-trip, and consent / SDK stop toggle. Mapped to E2E-001..E2E-006 in appsflyer-mobile-plugin-tooling/contracts/e2e-test-contract.md. The QA app hardcodes the identity pre-start values asserted by phase_5 (customer user id e2e_user_42, currency EUR, additional data tenant=qa_eu / experiment=rc_pipeline_v1).",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "schema_version": "1.0.0",
+    "url_scheme": "afqa-maui",
+    "tooling_contract_ref": "E2E-001, E2E-002, E2E-003, E2E-004, E2E-005, E2E-006"
+  },
+  "config": {
+    "android": {
+      "package_name": "com.appsflyer.engagement",
+      "activity": ".MainActivity",
+      "apk_path": "samples/AppsFlyer.Maui.QA/bin/Debug/net10.0-android/com.appsflyer.engagement-Signed.apk",
+      "build_cmd": "dotnet build samples/AppsFlyer.Maui.QA/AppsFlyer.Maui.QA.csproj -f net10.0-android -c Debug -p:TargetFrameworks=net10.0-android -p:EmbedAssembliesIntoApk=$EMBED_ASSEMBLIES"
+    },
+    "ios": {
+      "bundle_id": "com.appsflyer.engagement",
+      "url_scheme": "afqa-maui",
+      "app_path": "samples/AppsFlyer.Maui.QA/bin/Debug/net10.0-ios26.0/iossimulator-arm64/AppsFlyer.Maui.QA.app",
+      "build_cmd": "dotnet build samples/AppsFlyer.Maui.QA/AppsFlyer.Maui.QA.csproj -f net10.0-ios26.0 -c Debug"
+    }
+  },
+  "phases": [
+    {
+      "id": "phase_1",
+      "name": "Cold launch coverage",
+      "scenario_ref": "E2E-001",
+      "description": "Fresh install. Validate SDK startup, pre/post-start APIs, three auto-launched events with HTTP 200, and all standard callbacks.",
+      "requires_fresh_install": true,
+      "wait_after_launch_sec": 240,
+      "checks": [
+        {
+          "id": "sdk_started",
+          "description": "start() dispatched without RPC error (awaitResponse false; Launch HTTP verified by http_200_count)",
+          "type": "log_contains",
+          "pattern": "[AF_QA][startSDK] result: SUCCESS",
+          "fail_action": "abort"
+        },
+        {
+          "id": "is_first_launch_true",
+          "description": "onInstallConversionData fires with is_first_launch=true",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onInstallConversionData]",
+          "payload_check": {
+            "field": "is_first_launch",
+            "expected": "true"
+          },
+          "fail_action": "abort"
+        },
+        {
+          "id": "pre_start_apis_complete",
+          "description": "Pre-start auto APIs ran",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Pre-start auto APIs complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "post_start_apis_complete",
+          "description": "Post-start auto APIs ran",
+          "type": "log_contains",
+          "pattern": "[AF_QA][AUTO_APIS] --- Post-start auto APIs complete ---",
+          "fail_action": "fail"
+        },
+        {
+          "id": "get_sdk_version",
+          "description": "getSDKVersion returns a value",
+          "type": "log_contains",
+          "pattern": "[AF_QA][getSDKVersion] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "get_appsflyer_uid",
+          "description": "getAppsFlyerUID returns a value",
+          "type": "log_contains",
+          "pattern": "[AF_QA][getAppsFlyerUID] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "event_af_demo_launch",
+          "description": "af_demo_launch event fires",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent(af_demo_launch)] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "event_af_purchase",
+          "description": "af_purchase event fires",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent: af_purchase sent] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "event_af_content_view",
+          "description": "af_content_view event fires",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent: af_content_view sent] result:",
+          "fail_action": "fail"
+        },
+        {
+          "id": "http_200_count",
+          "description": "At least 3 HTTP 200 responses from AppsFlyer servers",
+          "type": "count_matches",
+          "pattern": "response code:200 OK|response_status=200",
+          "minimum": 3,
+          "fail_action": "fail"
+        },
+        {
+          "id": "on_deep_linking_callback",
+          "description": "onDeepLinking callback fires (NOT_FOUND expected on clean launch). The automatic DDL request is off, so performDeferredDeepLinking() sent it",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onDeepLinking]",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_manual_no_auto_request",
+          "description": "disableAutomaticDeferredDeepLink() before init holds the DDL request: no deep link callback before performDeferredDeepLinking(), which the app calls only after conversion data",
+          "type": "log_contains",
+          "pattern": "[AF_QA][performDeferredDeepLinking] deep link before call: false",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_manual_perform_called",
+          "description": "performDeferredDeepLinking() RPC succeeds",
+          "type": "log_contains",
+          "pattern": "[AF_QA][performDeferredDeepLinking] result: true",
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions or SDK start errors in logs",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL",
+            "[AF_QA][startSDK] error:",
+            "response code:4",
+            "response code:5"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_2",
+      "name": "Background deep link",
+      "scenario_ref": "E2E-002",
+      "description": "App is brought down after Phase 1 SDK start; the deep-link URL re-launches it. On Android the app is HOME-keyed to background and re-entered via VIEW intent. On iOS the app is terminated and re-launched with `-deepLinkURL <url>`, which the app replays through `PerformDeepLinking` after Start — same SDK pipeline as a real custom-scheme open, but without iOS 17/18-simulator's 'Open in <App>?' confirmation prompt that `simctl openurl` triggers and that nothing in a non-interactive CI run can dismiss. Both paths fire onDeepLinking with Status.FOUND.",
+      "requires_fresh_install": false,
+      "wait_after_trigger_sec": 90,
+      "deep_link_url": "afqa-maui://deeplink?deep_link_value=qa_deeplink_bg&af_sub1=background_test&pid=testmedia&c=deeplink_test",
+      "pre_actions": {
+        "android": [
+          "adb shell input keyevent KEYCODE_HOME",
+          "sleep 2"
+        ],
+        "ios": [
+          "xcrun simctl terminate {{UDID}} {{BUNDLE_ID}}",
+          "sleep 1"
+        ]
+      },
+      "trigger": {
+        "android": "adb shell am start -W -a android.intent.action.VIEW -d \"{{DEEP_LINK_URL}}\"",
+        "ios": "xcrun simctl launch {{UDID}} {{BUNDLE_ID}} -deepLinkURL \"{{DEEP_LINK_URL}}\""
+      },
+      "checks": [
+        {
+          "id": "deeplink_found",
+          "description": "onDeepLinking fires with Status.FOUND",
+          "type": "log_contains",
+          "pattern": "status=Status.FOUND",
+          "fail_action": "fail"
+        },
+        {
+          "id": "deeplink_value_bg",
+          "description": "deepLinkValue matches qa_deeplink_bg",
+          "type": "log_contains",
+          "pattern": "deepLinkValue=qa_deeplink_bg",
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions after deep link",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_3",
+      "name": "Foreground deep link",
+      "scenario_ref": "E2E-003",
+      "description": "Fresh install, deep link resolved on the very first session. On Android a brief HOME switch triggers onPause and the VIEW intent brings the app back, so the SDK re-evaluates the intent through onBecameForeground. On iOS the app stays in the foreground and `simctl openurl` delivers the URL exactly as a real custom-scheme click would — the runner pre-approves the scheme in the simulator's LaunchServices store, so the 'Open in <App>?' prompt that would otherwise block a non-interactive run never appears. Both paths fire onDeepLinking with Status.FOUND.",
+      "requires_fresh_install": true,
+      "wait_after_launch_sec": 240,
+      "wait_after_trigger_sec": 90,
+      "deep_link_url": "afqa-maui://deeplink?deep_link_value=qa_deeplink_fg&af_sub1=foreground_test&pid=testmedia&c=deeplink_test",
+      "pre_actions": {
+        "android": [
+          "adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME",
+          "sleep 1"
+        ],
+        "ios": [
+          "sleep 1"
+        ]
+      },
+      "trigger": {
+        "android": "adb shell am start -W -a android.intent.action.VIEW -d \"{{DEEP_LINK_URL}}\"",
+        "ios": "xcrun simctl openurl {{UDID}} \"{{DEEP_LINK_URL}}\""
+      },
+      "checks": [
+        {
+          "id": "sdk_started",
+          "description": "start() dispatched without RPC error on fresh install (Launch HTTP verified by http_200_count)",
+          "type": "log_contains",
+          "pattern": "[AF_QA][startSDK] result: SUCCESS",
+          "fail_action": "abort"
+        },
+        {
+          "id": "is_first_launch_true",
+          "description": "onInstallConversionData fires with is_first_launch=true before deep link",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onInstallConversionData]",
+          "payload_check": {
+            "field": "is_first_launch",
+            "expected": "true"
+          },
+          "fail_action": "abort"
+        },
+        {
+          "id": "deeplink_found_fg",
+          "description": "onDeepLinking fires with Status.FOUND after foreground deep link",
+          "type": "log_contains",
+          "pattern": "status=Status.FOUND",
+          "fail_action": "fail"
+        },
+        {
+          "id": "deeplink_value_fg",
+          "description": "deepLinkValue matches qa_deeplink_fg",
+          "type": "log_contains",
+          "pattern": "deepLinkValue=qa_deeplink_fg",
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_4",
+      "name": "Custom in-app event with parameters",
+      "scenario_ref": "E2E-004",
+      "description": "Verifies the custom logEvent with multi-type parameters (string, number, nested map) fired by the QA app's auto-run after cold launch. Covers E2E-004.",
+      "requires_fresh_install": false,
+      "checks": [
+        {
+          "id": "custom_event_logged",
+          "description": "logEvent invocation with name and full param map is logged",
+          "type": "log_contains",
+          "pattern": "[AF_QA][logEvent] name=af_qa_custom_purchase",
+          "fail_action": "fail"
+        },
+        {
+          "id": "param_revenue_present",
+          "description": "Revenue parameter present in serialized payload",
+          "type": "log_contains",
+          "pattern": "af_revenue",
+          "fail_action": "fail"
+        },
+        {
+          "id": "param_currency_present",
+          "description": "Currency parameter present",
+          "type": "log_contains",
+          "pattern": "af_currency",
+          "fail_action": "fail"
+        },
+        {
+          "id": "param_nested_metadata",
+          "description": "Nested metadata map preserved in payload",
+          "type": "log_contains",
+          "pattern": "metadata",
+          "fail_action": "fail"
+        },
+        {
+          "id": "custom_event_http_200",
+          "description": "Named custom event is dispatched by the SDK (Android: native request payload carries eventName af_qa_custom_purchase; iOS: bridge logEvent result true with awaitResponse). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
+          "type": "count_matches",
+          "pattern": {
+            "android": "preparing data:.*\"eventName\":\"af_qa_custom_purchase\"",
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_custom_purchase\\)\\] result: true"
+          },
+          "minimum": 1,
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_log_event_error",
+          "description": "No logEvent error reported",
+          "type": "absent",
+          "patterns": [
+            "[AF_QA][logEvent] error:"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_5",
+      "name": "Identity APIs round-trip",
+      "scenario_ref": "E2E-005",
+      "description": "Sets customer user id, currency code, and additional data before start. Verifies readback and propagation into a post-start event payload. Covers E2E-005.",
+      "requires_fresh_install": true,
+      "wait_after_launch_sec": 240,
+      "checks": [
+        {
+          "id": "set_customer_user_id_logged",
+          "description": "setCustomerUserId readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][setCustomerUserId] result: e2e_user_42",
+          "fail_action": "fail"
+        },
+        {
+          "id": "set_currency_code_logged",
+          "description": "setCurrencyCode readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][setCurrencyCode] result: EUR",
+          "fail_action": "fail"
+        },
+        {
+          "id": "set_additional_data_logged",
+          "description": "setAdditionalData echoes its keys",
+          "type": "log_contains",
+          "pattern": "[AF_QA][setAdditionalData]",
+          "fail_action": "fail"
+        },
+        {
+          "id": "user_id_in_payload",
+          "description": "customer_user_id propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so iOS WARNs as unverified until a native signal exists)",
+          "type": "regex_match",
+          "pattern": {
+            "android": "preparing data:.*\"(appUserId|customer_user_id|af_customer_user_id)\":\"e2e_user_42\"",
+            "ios": "iOS native payload not logged; customer_user_id propagation unverified"
+          },
+          "fail_action": {
+            "android": "fail",
+            "ios": "warn"
+          }
+        },
+        {
+          "id": "additional_data_in_payload",
+          "description": "additional data tenant key propagates into outgoing identity event (Android: native preparing data payload; iOS: AppsFlyerLib 7.x does not log request bodies to os_log, so iOS WARNs as unverified until a native signal exists)",
+          "type": "regex_match",
+          "pattern": {
+            "android": "preparing data:.*\"(customData|custom_data)\".*tenant.*qa_eu",
+            "ios": "iOS native payload not logged; additional data propagation unverified"
+          },
+          "fail_action": {
+            "android": "fail",
+            "ios": "warn"
+          }
+        },
+        {
+          "id": "is_first_launch_true",
+          "description": "Install conversion still fires with is_first_launch=true",
+          "type": "log_contains",
+          "pattern": "[AF_QA][CALLBACK][onInstallConversionData]",
+          "payload_check": {
+            "field": "is_first_launch",
+            "expected": "true"
+          },
+          "fail_action": "fail"
+        },
+        {
+          "id": "identity_event_http_200",
+          "description": "Named identity check event is dispatched by the SDK (Android: native request payload carries eventName af_qa_identity_check; iOS: bridge logEvent result true with awaitResponse). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
+          "type": "count_matches",
+          "pattern": {
+            "android": "preparing data:.*\"eventName\":\"af_qa_identity_check\"",
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_identity_check\\)\\] result: true"
+          },
+          "minimum": 1,
+          "fail_action": "fail"
+        }
+      ]
+    },
+    {
+      "id": "phase_6",
+      "name": "Consent / SDK stop toggle",
+      "scenario_ref": "E2E-006",
+      "description": "Auto-run dispatches stop(true), an event that must be suppressed, then stop(false), and an event that must succeed. Verifies the privacy kill switch. Covers E2E-006.",
+      "requires_fresh_install": false,
+      "checks": [
+        {
+          "id": "stop_true_logged",
+          "description": "stop(true) readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][stop] result: true",
+          "fail_action": "fail"
+        },
+        {
+          "id": "stop_false_logged",
+          "description": "stop(false) readback present",
+          "type": "log_contains",
+          "pattern": "[AF_QA][stop] result: false",
+          "fail_action": "fail"
+        },
+        {
+          "id": "suppressed_event_no_http",
+          "description": "While stopped, af_qa_suppressed must never appear in a native outgoing request (Android native logs only; absent cannot be scoped per platform, so on iOS this passes vacuously and suppressed_event_control reports the gap). The QA app's own [AF_QA][logEvent] line is expected and not matched",
+          "type": "absent",
+          "regex": true,
+          "patterns": [
+            "preparing data:.*af_qa_suppressed",
+            "sendTrackingWithEvent: af_qa_suppressed"
+          ],
+          "fail_action": "fail"
+        },
+        {
+          "id": "suppressed_event_control",
+          "description": "Positive control for suppressed_event_no_http (Android: native log proves the stopped SDK dropped the request; iOS: bridge logs suppressed: when logEvent returns Sdk code 11 / stop-tracking while stopped)",
+          "type": "regex_match",
+          "pattern": {
+            "android": "AppsFlyer SDK is stopped: the request was not sent to the server",
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_suppressed\\)\\] suppressed:"
+          },
+          "fail_action": "fail"
+        },
+        {
+          "id": "resumed_event_http_200",
+          "description": "After stop(false), named af_qa_resumed event is dispatched by the SDK (Android: native request payload carries eventName af_qa_resumed; iOS: bridge logEvent result true with awaitResponse). Not a cumulative 200 count; generic HTTP 200 baseline stays in phase_1 http_200_count and 4xx/5xx is caught by no_fatal_errors",
+          "type": "count_matches",
+          "pattern": {
+            "android": "preparing data:.*\"eventName\":\"af_qa_resumed\"",
+            "ios": "\\[AF_QA\\]\\[logEvent\\(af_qa_resumed\\)\\] result: true"
+          },
+          "minimum": 1,
+          "fail_action": "fail"
+        },
+        {
+          "id": "no_fatal_errors",
+          "description": "No fatal exceptions across the stop/start cycle",
+          "type": "absent",
+          "patterns": [
+            "Fatal Exception",
+            "FATAL"
+          ],
+          "fail_action": "fail"
+        }
+      ]
+    }
+  ],
+  "report": {
+    "output_dir": ".af-e2e/reports/",
+    "format": "json"
+  }
+}

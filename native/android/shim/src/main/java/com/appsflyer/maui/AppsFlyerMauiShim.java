@@ -18,10 +18,6 @@ import kotlin.jvm.functions.Function1;
  */
 public final class AppsFlyerMauiShim {
 
-    public interface JsonCallback {
-        void onResult(String jsonEnvelope);
-    }
-
     public interface EventListener {
         void onEvent(String eventJson);
     }
@@ -32,44 +28,35 @@ public final class AppsFlyerMauiShim {
 
     private final Object lock = new Object();
     private ContextProvider contextProvider;
-    private EventListener eventListener;
+    private volatile EventListener eventListener;
     private AppsFlyerRpcHandler handler;
 
     public void setContextProvider(ContextProvider provider) {
         synchronized (lock) {
             this.contextProvider = provider;
-            this.handler = null; // al: rebuild on next execute; fine until multi-provider hot-swap
-        }
-    }
-
-    public void setEventListener(EventListener listener) {
-        synchronized (lock) {
-            this.eventListener = listener;
+            // Drop cached handler so ensureHandler re-snapshots the new provider.
             this.handler = null;
         }
     }
 
-    public void executeJson(String request, JsonCallback callback) {
-        if (callback == null) {
-            return;
-        }
-        String requestId = RpcEnvelope.extractRequestId(request);
+    public void setEventListener(EventListener listener) {
+        this.eventListener = listener;
+    }
+
+    public String executeJson(String request) {
         try {
             AppsFlyerRpcHandler rpc = ensureHandler();
             if (rpc == null) {
-                callback.onResult(RpcEnvelope.protocolError(
-                        requestId,
+                return RpcEnvelope.protocolError(
                         RpcErrorCodes.SDK_NOT_INITIALIZED,
-                        "ContextProvider is not set"));
-                return;
+                        "ContextProvider is not set");
             }
             RpcResponse response = rpc.execute(request != null ? request : "");
-            callback.onResult(RpcEnvelope.from(requestId, response));
+            return RpcEnvelope.from(response);
         } catch (Exception e) {
-            callback.onResult(RpcEnvelope.protocolError(
-                    requestId,
+            return RpcEnvelope.protocolError(
                     RpcErrorCodes.INTERNAL_ERROR,
-                    e.getMessage() != null ? e.getMessage() : "Unexpected native RPC failure"));
+                    e.getMessage() != null ? e.getMessage() : "Unexpected native RPC failure");
         }
     }
 
@@ -81,23 +68,20 @@ public final class AppsFlyerMauiShim {
             if (contextProvider == null) {
                 return null;
             }
-            final ContextProvider provider = contextProvider;
-            final EventListener listener = eventListener;
-            Function0<Context> contextFn = new Function0<Context>() {
-                @Override
-                public Context invoke() {
-                    return provider.getContext();
+            ContextProvider provider = contextProvider;
+            Function0<Context> contextFn = () -> {
+                Context ctx = provider.getContext();
+                if (ctx == null) {
+                    throw new IllegalStateException("ContextProvider returned null Context");
                 }
+                return ctx;
             };
-            Function1<String, Unit> notifier = new Function1<String, Unit>() {
-                @Override
-                public Unit invoke(String eventJson) {
-                    EventListener current = listener;
-                    if (current != null) {
-                        current.onEvent(eventJson);
-                    }
-                    return Unit.INSTANCE;
+            Function1<String, Unit> notifier = eventJson -> {
+                EventListener current = eventListener;
+                if (current != null) {
+                    current.onEvent(eventJson);
                 }
+                return Unit.INSTANCE;
             };
             // Java sees the full primary ctor (no @JvmOverloads on the bridge).
             handler = new AppsFlyerRpcHandler(

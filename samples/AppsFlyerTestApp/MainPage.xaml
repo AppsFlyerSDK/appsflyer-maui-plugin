@@ -1,58 +1,147 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shop="clr-namespace:AppsFlyer.Maui.Samples.AppsFlyerTestApp.Shop"
              x:Class="AppsFlyer.Maui.Samples.AppsFlyerTestApp.MainPage"
-             Title="AppsFlyer Test App"
-             BackgroundColor="#F2F3F5">
-    <Grid Padding="20,28,20,20"
-          RowDefinitions="Auto,Auto,Auto,*"
-          RowSpacing="0">
-        <VerticalStackLayout Grid.Row="0" Spacing="6" Margin="0,0,0,20">
-            <Label Text="AppsFlyer Test App"
-                   TextColor="#121417"
-                   FontSize="26"
-                   FontAttributes="Bold"
-                   LineBreakMode="WordWrap" />
-            <Label Text="init → getSdkVersion → logEvent via RpcClient"
-                   TextColor="#5C6370"
-                   FontSize="14"
-                   LineBreakMode="WordWrap" />
-        </VerticalStackLayout>
+             Title="The AppsFlyer Shop!"
+             BackgroundColor="#FFFFFF">
 
-        <Button Grid.Row="1"
-                Text="Run RPC flow"
-                Clicked="OnRunClicked"
-                BackgroundColor="#E85D04"
-                TextColor="#FFFFFF"
-                FontSize="16"
-                FontAttributes="Bold"
-                CornerRadius="12"
-                HeightRequest="52"
-                Margin="0,0,0,16"
-                HorizontalOptions="Fill" />
+    <Grid>
+        <CollectionView ItemsSource="{x:Static shop:ProductCatalog.All}"
+                        Margin="0,0,0,100">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="shop:Product">
+                    <Border Stroke="#EEEEEE"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 12"
+                            BackgroundColor="#FFFFFF"
+                            Margin="12,12,12,8"
+                            Padding="0">
+                        <Border.Shadow>
+                            <Shadow Brush="#000000"
+                                    Offset="0,4"
+                                    Radius="6"
+                                    Opacity="0.14" />
+                        </Border.Shadow>
+                        <VerticalStackLayout>
+                            <Image Source="{Binding Image}"
+                                   Aspect="AspectFill"
+                                   HeightRequest="190"
+                                   BackgroundColor="#F2F2F2">
+                                <Image.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnProductImageTapped" />
+                                </Image.GestureRecognizers>
+                            </Image>
+                            <VerticalStackLayout Padding="12" Spacing="2">
+                                <Label Text="{Binding Name}"
+                                       FontSize="18"
+                                       FontAttributes="Bold"
+                                       TextColor="#000000" />
+                                <Label Text="{Binding Info}"
+                                       FontSize="13"
+                                       TextColor="#666666"
+                                       LineBreakMode="TailTruncation"
+                                       MaxLines="1" />
+                                <Grid Margin="0,10,0,0" ColumnDefinitions="*,Auto">
+                                    <Label Text="{Binding PriceLabel}"
+                                           FontSize="18"
+                                           FontAttributes="Bold"
+                                           TextColor="#008000"
+                                           VerticalOptions="Center" />
+                                    <Button Grid.Column="1"
+                                            Text="Add to cart"
+                                            Clicked="OnAddToCartClicked"
+                                            BackgroundColor="#2089DC"
+                                            TextColor="#FFFFFF"
+                                            FontAttributes="Bold"
+                                            CornerRadius="20"
+                                            Padding="22,10"
+                                            HeightRequest="40" />
+                                </Grid>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
 
-        <Label Grid.Row="2"
-               Text="Log"
-               TextColor="#5C6370"
-               FontSize="12"
-               FontAttributes="Bold"
-               Margin="2,0,0,8" />
+        <Grid HorizontalOptions="End"
+              VerticalOptions="End"
+              Margin="20"
+              WidthRequest="140"
+              HeightRequest="52">
+            <Button Text="Your Cart"
+                    Clicked="OnCartClicked"
+                    BackgroundColor="#69C0FF"
+                    TextColor="#FFFFFF"
+                    FontAttributes="Bold"
+                    CornerRadius="26"
+                    HeightRequest="52" />
+            <Border BackgroundColor="#FF4D4F"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 11"
+                    WidthRequest="22"
+                    HeightRequest="22"
+                    HorizontalOptions="End"
+                    VerticalOptions="Start"
+                    Margin="0,-2,-2,0"
+                    Padding="0">
+                <Label BindingContext="{x:Static shop:CartStore.Instance}"
+                       x:DataType="shop:CartStore"
+                       Text="{Binding Count}"
+                       TextColor="#FFFFFF"
+                       FontSize="12"
+                       FontAttributes="Bold"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center" />
+            </Border>
+        </Grid>
 
-        <Border Grid.Row="3"
-                BackgroundColor="#FFFFFF"
-                Stroke="#D8DCE3"
-                StrokeThickness="1"
-                StrokeShape="RoundRectangle 14"
-                Padding="12">
-            <Editor x:Name="LogEditor"
-                    IsReadOnly="true"
-                    FontFamily="Courier New"
-                    FontSize="12"
-                    TextColor="#1B2430"
-                    BackgroundColor="Transparent"
-                    AutoSize="Disabled"
-                    VerticalOptions="Fill"
-                    HorizontalOptions="Fill" />
-        </Border>
+        <Grid x:Name="WelcomeOverlay"
+              IsVisible="False"
+              BackgroundColor="#73000000">
+            <Border BackgroundColor="#FFFFFF"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 20"
+                    WidthRequest="320"
+                    MaximumWidthRequest="340"
+                    Padding="24,28"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center">
+                <VerticalStackLayout Spacing="0" HorizontalOptions="Fill">
+                    <Border BackgroundColor="#EAF7E1"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 44"
+                            WidthRequest="88"
+                            HeightRequest="88"
+                            HorizontalOptions="Center"
+                            Margin="0,0,0,16">
+                        <Label Text="🛍️"
+                               FontSize="44"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"
+                               HorizontalTextAlignment="Center" />
+                    </Border>
+                    <Label Text="Welcome to the AppsFlyer Shop!"
+                           FontSize="22"
+                           FontAttributes="Bold"
+                           TextColor="#1A1A1A"
+                           HorizontalTextAlignment="Center" />
+                    <Label Text="Looks like it's your first time here. Browse fresh picks, add them to your cart, and check out — enjoy!"
+                           FontSize="15"
+                           TextColor="#666666"
+                           HorizontalTextAlignment="Center"
+                           Margin="0,10,0,0" />
+                    <Button Text="Start shopping"
+                            Clicked="OnDismissWelcome"
+                            BackgroundColor="#52C41A"
+                            TextColor="#FFFFFF"
+                            FontAttributes="Bold"
+                            CornerRadius="14"
+                            HeightRequest="48"
+                            Margin="0,24,0,0" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
     </Grid>
 </ContentPage>

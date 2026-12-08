@@ -4,53 +4,43 @@
     <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>AppsFlyer.Maui.Samples.AppsFlyerTestApp</RootNamespace>
-    <AssemblyName>AppsFlyer.Maui.Samples.AppsFlyerTestApp</AssemblyName>
-    <ApplicationId>com.appsflyer.maui.sample.testapp</ApplicationId>
-    <ApplicationTitle>AppsFlyer Test App</ApplicationTitle>
+    <!-- Match Xamarin sample app IDs already registered under the shared test DevKey. -->
+    <ApplicationId Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">com.appsflyer.xamarinsample</ApplicationId>
+    <ApplicationId Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">com.appsflyer.Sample-NuGet-Xamarin</ApplicationId>
+    <ApplicationTitle>The AppsFlyer Shop!</ApplicationTitle>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <!-- androidx.tracing (via AF Android SDK deps) declares minSdk 23. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
     <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
-    <EnableSwiftRuntimeSupport>true</EnableSwiftRuntimeSupport>
     <ValidateXcodeVersion>false</ValidateXcodeVersion>
     <MtouchLink>None</MtouchLink>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CA1422</NoWarn>
-    <!-- adb install of a Debug APK without the IDE fast-deploy shared runtime aborts monodroid. -->
-    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <!-- adb install needs embed; override with -p:EmbedAssembliesIntoApk=false for faster IDE Debug. -->
+    <EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
+    <QaEnvRequired>true</QaEnvRequired>
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#512BD4" />
-    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#512BD4" BaseSize="128,128" />
+    <MauiIcon Include="..\shared\Resources\AppIcon\appicon.svg" ForegroundFile="..\shared\Resources\AppIcon\appiconfg.svg" Color="#52C41A" />
+    <MauiSplashScreen Include="..\shared\Resources\Splash\splash.svg" Color="#52C41A" BaseSize="128,128" />
+    <MauiImage Include="Resources\Images\*" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
-    <!-- Align AndroidX with MAUI 10.0.110 Glide/Fragment 1.9 + LiveData.Core 2.11 (avoids NU1107 / R8 duplicate FragmentKt). -->
-    <PackageReference Include="Xamarin.AndroidX.Fragment" Version="1.9.0" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" Version="2.11.0.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AppsFlyer.Maui\AppsFlyer.Maui.csproj" />
   </ItemGroup>
 
-  <!-- Keep Swift ObjC bridge class from dead-strip when ForceLoad static libs are linked. -->
   <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-ios'))">
-    <_CustomLinkFlags Include="-u" />
-    <_CustomLinkFlags Include="_OBJC_CLASS_$__TtC12AppsFlyerRPC18AppsFlyerRPCBridge" />
     <!-- Merge launch screen so the app is not letterboxed on modern iPhones. -->
     <PartialAppManifest Include="Platforms\iOS\Info.plist" />
   </ItemGroup>
 
-  <Import Project="..\GenerateSampleEnv.targets" />
+  <Import Project="..\shared\QaEnv.targets" />
 </Project>

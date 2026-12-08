@@ -7,7 +7,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 21
+        minSdk = 23
         consumerProguardFiles("consumer-rules.pro")
     }
 
@@ -26,8 +26,8 @@ android {
 
 dependencies {
     // Bridge stays 7.0.13; pin SDK above the bridge's transitive 7.0.1.
-    api("com.appsflyer:af-android-plugin-bridge:7.0.13")
-    api("com.appsflyer:af-android-sdk:7.0.4")
+    api("com.appsflyer:af-android-plugin-bridge:7.1.0")
+    api("com.appsflyer:af-android-sdk:7.1.0")
 
     // Real org.json for JVM tests — android.jar stubs throw from every method.
     testImplementation("org.json:json:20240303")

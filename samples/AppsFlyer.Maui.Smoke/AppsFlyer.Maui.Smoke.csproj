@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    RC smoke app (DELIVERY-135494). Same harness as the QA app (compiled from ../shared: MainPage, QaRunner,
+    AfQaLogger, MauiProgram; app id com.appsflyer.engagement, scheme afqa-maui://, [AF_QA] markers, auto-run), but it consumes AppsFlyer.Maui as a PackageReference
+    so the post-publish RC artifact is what gets exercised. Nothing here links to src/ or other samples.
+
+    The version below is a PLACEHOLDER. rc-smoke.yml passes -p:AppsFlyerMauiVersion=<X.Y.Z-rcN> on
+    restore and build.
+    Until that RC exists on the feed, restore fails with NU1101 (expected).
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android;net10.0-ios26.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>AppsFlyer.Maui.Samples.Smoke</RootNamespace>
+    <AppsFlyerMauiVersion Condition="'$(AppsFlyerMauiVersion)' == ''">7.0.4-rc.1</AppsFlyerMauiVersion>
+
+    <!-- Shared with Flutter/RN/Capacitor QA apps under the same DEV_KEY. -->
+    <ApplicationId>com.appsflyer.engagement</ApplicationId>
+    <ApplicationTitle>AF MAUI Smoke</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <!-- androidx.tracing (via AF Android SDK deps) declares minSdk 23. -->
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
+    <AndroidManifest Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">..\shared\Platforms\Android\AndroidManifest.xml</AndroidManifest>
+    <!-- AppsFlyerRPC uses Swift concurrency; min iOS 15 avoids weak libswift_Concurrency SIGSEGV. -->
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <ValidateXcodeVersion>false</ValidateXcodeVersion>
+    <MtouchLink>None</MtouchLink>
+    <NoWarn>$(NoWarn);CA1422</NoWarn>
+    <!-- adb install needs embed; override with -p:EmbedAssembliesIntoApk=false for faster IDE Debug. -->
+    <EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="..\shared\Resources\AppIcon\appicon.svg" ForegroundFile="..\shared\Resources\AppIcon\appiconfg.svg" Color="#1E6FFF" />
+    <MauiSplashScreen Include="..\shared\Resources\Splash\splash.svg" Color="#1E6FFF" BaseSize="128,128" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="AppsFlyer.Maui" Version="$(AppsFlyerMauiVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <Compile Include="..\shared\Platforms\Android\*.cs" Link="Platforms\Android\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <Compile Include="..\shared\Platforms\iOS\*.cs" Link="Platforms\iOS\%(Filename)%(Extension)" />
+    <None Include="..\shared\Platforms\iOS\Info.plist" Link="Platforms\iOS\Info.plist" LogicalName="Info.plist" />
+    <PartialAppManifest Include="..\shared\Platforms\iOS\Info.plist" />
+  </ItemGroup>
+
+  <Import Project="..\shared\QaEnv.targets" />
+</Project>

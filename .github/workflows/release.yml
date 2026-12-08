@@ -1,0 +1,336 @@
+# Triggers when a promoted releases/** PR merges into main (rc-promote.yml has
+# already stripped -rc.N), or by manual dispatch for a republish / dry run.
+#
+# Secrets:
+#   NUGET_USER     nuget.org username for Trusted Publishing (OIDC → short-lived key)
+#   CI_SLACK_HOOK  incoming webhook (same name as RN)
+#
+# nuget.org: create a Trusted Publishing policy for this repo + this workflow file.
+# See https://andrewlock.net/easily-publishing-nuget-packages-from-github-actions-with-trusted-publishing/
+
+name: Production Release - Publish to nuget.org
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Production version, X.Y.Z (must match Directory.Build.props on the selected ref)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Pack only; do not push to nuget.org or create the GitHub release'
+        required: false
+        type: boolean
+        default: false
+      allow_existing_nuget:
+        description: 'Allow publishing GitHub release when NuGet packages already exist on nuget.org (recovery mode)'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  validate-release:
+    name: Validate release
+    # Closing without merging, or merging a non-release branch, skips everything.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       startsWith(github.event.pull_request.head.ref, 'releases/'))
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      ref: ${{ steps.version.outputs.ref }}
+      is_dry_run: ${{ inputs.dry_run && 'true' || 'false' }}
+      android_sdk: ${{ steps.pins.outputs.android_sdk }}
+      android_bridge: ${{ steps.pins.outputs.android_bridge }}
+      ios_lib: ${{ steps.pins.outputs.ios_lib }}
+      ios_rpc: ${{ steps.pins.outputs.ios_rpc }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+
+      - name: Read native pins
+        id: pins
+        run: bash scripts/native-pins.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Resolve version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$DRY_RUN" != "true" && "$GITHUB_REF_FULL" != "refs/heads/main" ]]; then
+            echo "::error::Production publish must be dispatched from main (got $GITHUB_REF_FULL); use dry_run=true for other refs"
+            exit 1
+          fi
+          PROPS="$(sed -nE 's|.*<Version>([^<]+)</Version>.*|\1|p' Directory.Build.props | head -1)"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_VERSION" != "$PROPS" ]]; then
+            echo "::error::Input version '$INPUT_VERSION' does not match Directory.Build.props '$PROPS'"
+            exit 1
+          fi
+          if [[ ! "$PROPS" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$PROPS' is not a production X.Y.Z version (was the PR promoted?)"
+            exit 1
+          fi
+          echo "version=$PROPS" >> "$GITHUB_OUTPUT"
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Releasing $PROPS from $(git rev-parse HEAD)"
+
+      - name: Check tag and nuget.org
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          ALLOW_EXISTING_NUGET: ${{ inputs.allow_existing_nuget && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          fail_or_warn() { if [[ "$DRY_RUN" == "true" ]]; then echo "::warning::$1 (continuing: dry run)"; else echo "::error::$1"; exit 1; fi; }
+
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$VERSION")" ]]; then
+            fail_or_warn "Tag $VERSION already exists"
+          fi
+
+          VER_LC="$(tr '[:upper:]' '[:lower:]' <<<"$VERSION")"
+          for id in appsflyer.maui.bindings.android appsflyer.maui.bindings.ios appsflyer.maui; do
+            code="$(curl -sS -o /tmp/nuget-index.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/index.json")"
+            case "$code" in
+              200) if jq -e --arg v "$VER_LC" '.versions | index($v)' /tmp/nuget-index.json >/dev/null; then
+                     if [[ "$ALLOW_EXISTING_NUGET" == "true" ]]; then
+                       echo "::warning::$id $VERSION is already on nuget.org (continuing: allow_existing_nuget recovery mode)"
+                     else
+                       fail_or_warn "$id $VERSION is already on nuget.org"
+                     fi
+                   fi ;;
+              404) ;;
+              *) echo "::error::nuget.org returned HTTP $code for $id"; exit 1 ;;
+            esac
+          done
+          echo "Tag and nuget.org checks passed for $VERSION"
+
+  publish-to-nuget:
+    name: Publish to nuget.org
+    needs: validate-release
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.validate-release.outputs.ref }}
+
+      - name: Pack and publish to nuget.org
+        uses: ./.github/actions/pack-and-push
+        with:
+          version: ${{ needs.validate-release.outputs.version }}
+          artifact_name: nupkgs-${{ needs.validate-release.outputs.version }}
+          retention_days: '90'
+          dry_run: ${{ needs.validate-release.outputs.is_dry_run }}
+          nuget_user: ${{ secrets.NUGET_USER }}
+          allow_existing_nuget: ${{ inputs.allow_existing_nuget && 'true' || 'false' }}
+
+  create-github-release:
+    name: Create GitHub release
+    needs: [validate-release, publish-to-nuget]
+    if: needs.validate-release.outputs.is_dry_run != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.validate-release.outputs.ref }}
+
+      - name: Build release notes from CHANGELOG
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          NOTES=""
+          if [[ -f CHANGELOG.md ]]; then
+            NOTES="$(awk -v v="## $VERSION" '$0 == v {on = 1; next} on && /^## / {exit} on {print}' CHANGELOG.md)"
+          fi
+          [[ -n "${NOTES//[[:space:]]/}" ]] || NOTES="See [CHANGELOG.md](https://github.com/$REPO/blob/main/CHANGELOG.md)."
+          {
+            echo "# AppsFlyer MAUI plugin v$VERSION"
+            echo ""
+            echo "## Install"
+            echo ""
+            echo '```bash'
+            echo "dotnet add package AppsFlyer.Maui --version $VERSION"
+            echo '```'
+            echo ""
+            echo "## Changes"
+            echo ""
+            echo "$NOTES"
+            echo ""
+            echo "## Packages"
+            echo ""
+            echo "- [AppsFlyer.Maui](https://www.nuget.org/packages/AppsFlyer.Maui/$VERSION)"
+            echo "- [AppsFlyer.Maui.Bindings.Android](https://www.nuget.org/packages/AppsFlyer.Maui.Bindings.Android/$VERSION)"
+            echo "- [AppsFlyer.Maui.Bindings.iOS](https://www.nuget.org/packages/AppsFlyer.Maui.Bindings.iOS/$VERSION)"
+          } > release_notes.md
+          cat release_notes.md
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ needs.validate-release.outputs.version }}
+          target_commitish: ${{ needs.validate-release.outputs.ref }}
+          name: v${{ needs.validate-release.outputs.version }}
+          body_path: release_notes.md
+          make_latest: 'true'
+
+  # Summary + Slack notification (CI_SLACK_HOOK matches RN; format matches #mobile_releases bots).
+  release-summary:
+    name: Release summary & notify
+    needs: [validate-release, publish-to-nuget, create-github-release]
+    if: always() && needs.validate-release.result != 'skipped'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate-release.outputs.version }}
+      DRY_RUN: ${{ needs.validate-release.outputs.is_dry_run }}
+      VALIDATE: ${{ needs.validate-release.result }}
+      PUBLISH: ${{ needs.publish-to-nuget.result }}
+      RELEASE: ${{ needs.create-github-release.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      REPO: ${{ github.repository }}
+      ANDROID_SDK: ${{ needs.validate-release.outputs.android_sdk }}
+      ANDROID_BRIDGE: ${{ needs.validate-release.outputs.android_bridge }}
+      IOS_LIB: ${{ needs.validate-release.outputs.ios_lib }}
+      IOS_RPC: ${{ needs.validate-release.outputs.ios_rpc }}
+    steps:
+      - name: Write release summary & build Slack message
+        id: summary
+        env:
+          CI_SLACK_HOOK: ${{ secrets.CI_SLACK_HOOK }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Production release $VERSION (dry_run=$DRY_RUN)"
+            echo ""
+            echo "| Stage | Result |"
+            echo "| --- | --- |"
+            echo "| Validate | $VALIDATE |"
+            echo "| nuget.org publish | $PUBLISH |"
+            echo "| GitHub release | $RELEASE |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+          OK=false
+          if [[ "$DRY_RUN" == "true" ]]; then
+            [[ "$VALIDATE" == "success" && "$PUBLISH" == "success" ]] && OK=true
+          else
+            [[ "$VALIDATE" == "success" && "$PUBLISH" == "success" && "$RELEASE" == "success" ]] && OK=true
+          fi
+          echo "ok=$OK" >> "$GITHUB_OUTPUT"
+          if [[ -n "${CI_SLACK_HOOK:-}" ]]; then
+            echo "has_slack_hook=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_slack_hook=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          FENCE=":dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet::dotnet:"
+          VER="${VERSION:-unknown}"
+          {
+            echo "text<<SLACKEOF"
+            if [[ "$OK" == "true" ]]; then
+              echo "$FENCE"
+              echo "<!here>"
+              echo ""
+              if [[ "$DRY_RUN" == "true" ]]; then
+                echo ":test_tube: *[DRY RUN]* *MAUI Plugin $VER* packed only (not published to nuget.org)."
+              else
+                echo "*MAUI Plugin $VER* is published to Production."
+                echo ""
+                echo ":white_check_mark: rc-smoke/nuget.org passed before promotion (verified by rc-promote.yml)."
+                echo ""
+                echo "*Installation:*"
+                echo "\`\`\`"
+                echo "dotnet add package AppsFlyer.Maui --version $VER"
+                echo "\`\`\`"
+                echo ""
+                echo "*Sources:*"
+                echo ":github: Tree: <https://github.com/$REPO/tree/main>"
+                echo ":github: Release: <https://github.com/$REPO/releases/tag/$VER>"
+                echo ":github: Run: <$RUN_URL>"
+                echo ":nuget: <https://www.nuget.org/packages/AppsFlyer.Maui/$VER>"
+              fi
+              echo ""
+              echo "*Changes and fixes:*"
+              echo "Check CHANGELOG.md for details"
+              echo ""
+              echo "*Linked tickets and issues:*"
+              echo "No assigned fix version found"
+              echo ""
+              echo "*Native SDKs:*"
+              echo ":android: AppsFlyer SDK ${ANDROID_SDK:-unknown}"
+              echo ":gear: af-android-plugin-bridge ${ANDROID_BRIDGE:-unknown}"
+              echo ":apple_company: AppsFlyerLib ${IOS_LIB:-unknown} / AppsFlyerRPC ${IOS_RPC:-unknown}"
+              echo ""
+              echo "$FENCE"
+            else
+              FAILED_AT="publish-to-nuget"
+              [[ "$VALIDATE" != "success" ]] && FAILED_AT="validate-release"
+              [[ "$VALIDATE" == "success" && "$PUBLISH" == "success" && "$RELEASE" != "success" ]] && FAILED_AT="create-github-release"
+              echo "<!here>"
+              echo ":warning: *MAUI production release failed at \`$FAILED_AT\`*"
+              echo ""
+              echo "Version: $VER"
+              echo "Run: <$RUN_URL>"
+              echo ""
+              echo "*Stage results:*"
+              echo "• Validate: $VALIDATE"
+              echo "• nuget.org publish: $PUBLISH"
+              echo "• GitHub release: $RELEASE"
+            fi
+            echo "SLACKEOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Send Slack notification
+        if: steps.summary.outputs.has_slack_hook == 'true'
+        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        continue-on-error: true
+        with:
+          webhook: ${{ secrets.CI_SLACK_HOOK }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ${{ toJSON(steps.summary.outputs.text) }}
+            }
+
+      - name: Enforce release status
+        env:
+          OK: ${{ steps.summary.outputs.ok }}
+        run: |
+          if [[ "$OK" != "true" ]]; then
+            echo "::error::Production release failed"
+            exit 1
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "Dry run: packed only"
+          else
+            echo "Production release $VERSION completed"
+          fi
