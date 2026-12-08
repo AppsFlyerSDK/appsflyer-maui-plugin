@@ -232,7 +232,6 @@ jobs:
           disable-animations: true
           # Each line runs as its own `sh -c`; keep shell constructs on one line.
           script: |
-            dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1) || { sleep 10; dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1); } || { echo "$dns_out"; echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
             bash scripts/af-scenario-runner.sh --platform android --plan "$SMOKE_PLAN" || { echo "::warning::Smoke attempt 1 failed; retrying once"; bash scripts/af-scenario-runner.sh --platform android --plan "$SMOKE_PLAN"; }
 
       - name: Upload smoke reports

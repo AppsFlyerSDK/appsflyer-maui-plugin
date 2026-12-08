@@ -369,10 +369,7 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           disable-animations: true
           # Each line runs as its own `sh -c`; keep shell constructs on one line.
-          # nslookup (UDP), not ping: slirp can't forward ICMP on hosted runners.
           script: |
-            adb shell 'getprop net.dns1; getprop net.dns2' || true
-            dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1) || { sleep 10; dns_out=$(adb shell 'nslookup oyoxfj.conversions.appsflyersdk.com' 2>&1); } || { echo "$dns_out"; echo "::error::Emulator DNS cannot resolve AppsFlyer hosts"; exit 1; }
             bash scripts/af-scenario-runner.sh --platform android --plan .af-e2e/test-plan.json
 
       - name: Upload E2E reports
