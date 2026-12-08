@@ -5814,6 +5814,106 @@
             ]
           },
           {
+            "kind": "Var",
+            "name": "disableAutomaticDeferredDeepLink",
+            "printedName": "disableAutomaticDeferredDeepLink",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Bool",
+                "printedName": "Swift.Bool",
+                "usr": "s:Sb"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AppsFlyerLibConfig(py)disableAutomaticDeferredDeepLink",
+            "mangledName": "$s12AppsFlyerLib0abC6ConfigC32disableAutomaticDeferredDeepLinkSbvp",
+            "moduleName": "AppsFlyerLib",
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "AccessControl",
+              "ObjC"
+            ],
+            "fixedbinaryorder": 8,
+            "hasStorage": true,
+            "accessors": [
+              {
+                "kind": "Accessor",
+                "name": "Get",
+                "printedName": "Get()",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Bool",
+                    "printedName": "Swift.Bool",
+                    "usr": "s:Sb"
+                  }
+                ],
+                "declKind": "Accessor",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AppsFlyerLibConfig(im)disableAutomaticDeferredDeepLink",
+                "mangledName": "$s12AppsFlyerLib0abC6ConfigC32disableAutomaticDeferredDeepLinkSbvg",
+                "moduleName": "AppsFlyerLib",
+                "implicit": true,
+                "declAttributes": [
+                  "Final",
+                  "ObjC"
+                ],
+                "accessorKind": "get"
+              },
+              {
+                "kind": "Accessor",
+                "name": "Set",
+                "printedName": "Set()",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Void",
+                    "printedName": "()"
+                  },
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Bool",
+                    "printedName": "Swift.Bool",
+                    "usr": "s:Sb"
+                  }
+                ],
+                "declKind": "Accessor",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AppsFlyerLibConfig(im)setDisableAutomaticDeferredDeepLink:",
+                "mangledName": "$s12AppsFlyerLib0abC6ConfigC32disableAutomaticDeferredDeepLinkSbvs",
+                "moduleName": "AppsFlyerLib",
+                "implicit": true,
+                "declAttributes": [
+                  "Final",
+                  "ObjC"
+                ],
+                "accessorKind": "set"
+              },
+              {
+                "kind": "Accessor",
+                "name": "Modify",
+                "printedName": "Modify()",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Void",
+                    "printedName": "()"
+                  }
+                ],
+                "declKind": "Accessor",
+                "usr": "s:12AppsFlyerLib0abC6ConfigC32disableAutomaticDeferredDeepLinkSbvM",
+                "mangledName": "$s12AppsFlyerLib0abC6ConfigC32disableAutomaticDeferredDeepLinkSbvM",
+                "moduleName": "AppsFlyerLib",
+                "implicit": true,
+                "declAttributes": [
+                  "Final"
+                ],
+                "accessorKind": "_modify"
+              }
+            ]
+          },
+          {
             "kind": "TypeDecl",
             "name": "CodingKeys",
             "printedName": "CodingKeys",
@@ -6048,6 +6148,44 @@
               },
               {
                 "kind": "Var",
+                "name": "disableAutomaticDeferredDeepLink",
+                "printedName": "disableAutomaticDeferredDeepLink",
+                "children": [
+                  {
+                    "kind": "TypeFunc",
+                    "name": "Function",
+                    "printedName": "(AppsFlyerLib.AppsFlyerLibConfig.CodingKeys.Type) -> AppsFlyerLib.AppsFlyerLibConfig.CodingKeys",
+                    "children": [
+                      {
+                        "kind": "TypeNominal",
+                        "name": "CodingKeys",
+                        "printedName": "AppsFlyerLib.AppsFlyerLibConfig.CodingKeys",
+                        "usr": "s:12AppsFlyerLib0abC6ConfigC10CodingKeysO"
+                      },
+                      {
+                        "kind": "TypeNominal",
+                        "name": "Metatype",
+                        "printedName": "AppsFlyerLib.AppsFlyerLibConfig.CodingKeys.Type",
+                        "children": [
+                          {
+                            "kind": "TypeNominal",
+                            "name": "CodingKeys",
+                            "printedName": "AppsFlyerLib.AppsFlyerLibConfig.CodingKeys",
+                            "usr": "s:12AppsFlyerLib0abC6ConfigC10CodingKeysO"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "declKind": "EnumElement",
+                "usr": "s:12AppsFlyerLib0abC6ConfigC10CodingKeysO32disableAutomaticDeferredDeepLinkyA2EmF",
+                "mangledName": "$s12AppsFlyerLib0abC6ConfigC10CodingKeysO32disableAutomaticDeferredDeepLinkyA2EmF",
+                "moduleName": "AppsFlyerLib",
+                "fixedbinaryorder": 6
+              },
+              {
+                "kind": "Var",
                 "name": "host",
                 "printedName": "host",
                 "children": [
@@ -6082,7 +6220,7 @@
                 "usr": "s:12AppsFlyerLib0abC6ConfigC10CodingKeysO4hostyA2EmF",
                 "mangledName": "$s12AppsFlyerLib0abC6ConfigC10CodingKeysO4hostyA2EmF",
                 "moduleName": "AppsFlyerLib",
-                "fixedbinaryorder": 6
+                "fixedbinaryorder": 7
               },
               {
                 "kind": "Var",
@@ -6120,7 +6258,7 @@
                 "usr": "s:12AppsFlyerLib0abC6ConfigC10CodingKeysO6prefixyA2EmF",
                 "mangledName": "$s12AppsFlyerLib0abC6ConfigC10CodingKeysO6prefixyA2EmF",
                 "moduleName": "AppsFlyerLib",
-                "fixedbinaryorder": 7
+                "fixedbinaryorder": 8
               },
               {
                 "kind": "Constructor",
@@ -6697,6 +6835,1377 @@
             "mangledName": "$ss28CustomDebugStringConvertibleP"
           }
         ]
+      },
+      {
+        "kind": "Import",
+        "name": "Foundation",
+        "printedName": "Foundation",
+        "declKind": "Import",
+        "moduleName": "AppsFlyerLib",
+        "declAttributes": [
+          "RawDocComment"
+        ]
+      },
+      {
+        "kind": "TypeDecl",
+        "name": "AFSDKAdapterEventSink",
+        "printedName": "AFSDKAdapterEventSink",
+        "children": [
+          {
+            "kind": "Function",
+            "name": "logEvent",
+            "printedName": "logEvent(_:withValues:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "String",
+                "printedName": "Swift.String",
+                "usr": "s:SS"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "[Swift.AnyHashable : Any]?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Dictionary",
+                    "printedName": "[Swift.AnyHashable : Any]",
+                    "children": [
+                      {
+                        "kind": "TypeNominal",
+                        "name": "AnyHashable",
+                        "printedName": "Swift.AnyHashable",
+                        "usr": "s:s11AnyHashableV"
+                      },
+                      {
+                        "kind": "TypeNominal",
+                        "name": "ProtocolComposition",
+                        "printedName": "Any"
+                      }
+                    ],
+                    "usr": "s:SD"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(pl)AFSDKAdapterEventSink(im)logEvent:withValues:",
+            "mangledName": "$s12AppsFlyerLib21AFSDKAdapterEventSinkP03logE0_10withValuesySS_SDys11AnyHashableVypGSgtF",
+            "moduleName": "AppsFlyerLib",
+            "genericSig": "<τ_0_0 where τ_0_0 : AppsFlyerLib.AFSDKAdapterEventSink>",
+            "sugared_genericSig": "<Self where Self : AppsFlyerLib.AFSDKAdapterEventSink>",
+            "protocolReq": true,
+            "objc_name": "logEvent:withValues:",
+            "declAttributes": [
+              "ObjC"
+            ],
+            "reqNewWitnessTableEntry": true,
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "setPluginInfo",
+            "printedName": "setPluginInfo(plugin:version:additionalParams:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Plugin",
+                "printedName": "AppsFlyerLib.Plugin",
+                "usr": "c:@E@AFSDKPlugin"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "String",
+                "printedName": "Swift.String",
+                "usr": "s:SS"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "[Swift.AnyHashable : Any]?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Dictionary",
+                    "printedName": "[Swift.AnyHashable : Any]",
+                    "children": [
+                      {
+                        "kind": "TypeNominal",
+                        "name": "AnyHashable",
+                        "printedName": "Swift.AnyHashable",
+                        "usr": "s:s11AnyHashableV"
+                      },
+                      {
+                        "kind": "TypeNominal",
+                        "name": "ProtocolComposition",
+                        "printedName": "Any"
+                      }
+                    ],
+                    "usr": "s:SD"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(pl)AFSDKAdapterEventSink(im)setPluginInfoWith:pluginVersion:additionalParams:",
+            "mangledName": "$s12AppsFlyerLib21AFSDKAdapterEventSinkP13setPluginInfo6plugin7version16additionalParamsySo11AFSDKPluginV_SSSDys11AnyHashableVypGSgtF",
+            "moduleName": "AppsFlyerLib",
+            "genericSig": "<τ_0_0 where τ_0_0 : AppsFlyerLib.AFSDKAdapterEventSink>",
+            "sugared_genericSig": "<Self where Self : AppsFlyerLib.AFSDKAdapterEventSink>",
+            "protocolReq": true,
+            "objc_name": "setPluginInfoWith:pluginVersion:additionalParams:",
+            "declAttributes": [
+              "ObjC"
+            ],
+            "reqNewWitnessTableEntry": true,
+            "funcSelfKind": "NonMutating"
+          }
+        ],
+        "declKind": "Protocol",
+        "usr": "c:@M@AppsFlyerLib@objc(pl)AFSDKAdapterEventSink",
+        "mangledName": "$s12AppsFlyerLib21AFSDKAdapterEventSinkP",
+        "moduleName": "AppsFlyerLib",
+        "genericSig": "<τ_0_0 : ObjectiveC.NSObjectProtocol>",
+        "sugared_genericSig": "<Self : ObjectiveC.NSObjectProtocol>",
+        "objc_name": "AFSDKAdapterEventSink",
+        "declAttributes": [
+          "ObjC",
+          "RawDocComment"
+        ],
+        "conformances": [
+          {
+            "kind": "Conformance",
+            "name": "Escapable",
+            "printedName": "Escapable",
+            "usr": "s:s9EscapableP",
+            "mangledName": "$ss9EscapableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Copyable",
+            "printedName": "Copyable",
+            "usr": "s:s8CopyableP",
+            "mangledName": "$ss8CopyableP"
+          }
+        ]
+      },
+      {
+        "kind": "TypeDecl",
+        "name": "AFSDKAdapterReporter",
+        "printedName": "AFSDKAdapterReporter",
+        "children": [
+          {
+            "kind": "Var",
+            "name": "lock",
+            "printedName": "lock",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "NSLock",
+                "printedName": "Foundation.NSLock",
+                "usr": "c:objc(cs)NSLock"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC4lock33_FA94A311F68C158733BED62FC619B2E2LLSo6NSLockCvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC4lock33_FA94A311F68C158733BED62FC619B2E2LLSo6NSLockCvp",
+            "moduleName": "AppsFlyerLib",
+            "isInternal": true,
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "AccessControl",
+              "RawDocComment"
+            ],
+            "fixedbinaryorder": 0,
+            "isLet": true,
+            "hasStorage": true
+          },
+          {
+            "kind": "Var",
+            "name": "active",
+            "printedName": "active",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Bool",
+                "printedName": "Swift.Bool",
+                "usr": "s:Sb"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC6active33_FA94A311F68C158733BED62FC619B2E2LLSbvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC6active33_FA94A311F68C158733BED62FC619B2E2LLSbvp",
+            "moduleName": "AppsFlyerLib",
+            "isInternal": true,
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "AccessControl"
+            ],
+            "fixedbinaryorder": 1,
+            "hasStorage": true
+          },
+          {
+            "kind": "Var",
+            "name": "sink",
+            "printedName": "sink",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "WeakStorage",
+                "printedName": "(any AppsFlyerLib.AFSDKAdapterEventSink)?"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC4sink33_FA94A311F68C158733BED62FC619B2E2LLAA0D9EventSink_pSgvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC4sink33_FA94A311F68C158733BED62FC619B2E2LLAA0D9EventSink_pSgvp",
+            "moduleName": "AppsFlyerLib",
+            "isInternal": true,
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "ReferenceOwnership",
+              "AccessControl"
+            ],
+            "fixedbinaryorder": 2,
+            "ownership": 1,
+            "hasStorage": true
+          },
+          {
+            "kind": "Var",
+            "name": "listener",
+            "printedName": "listener",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "WeakStorage",
+                "printedName": "(any AppsFlyerLib.AdapterListener)?"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC8listener33_FA94A311F68C158733BED62FC619B2E2LLSo0aB15AdapterListener_pSgvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC8listener33_FA94A311F68C158733BED62FC619B2E2LLSo0aB15AdapterListener_pSgvp",
+            "moduleName": "AppsFlyerLib",
+            "isInternal": true,
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "ReferenceOwnership",
+              "AccessControl"
+            ],
+            "fixedbinaryorder": 3,
+            "ownership": 1,
+            "hasStorage": true
+          },
+          {
+            "kind": "Constructor",
+            "name": "init",
+            "printedName": "init(sink:listener:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "AFSDKAdapterReporter",
+                "printedName": "AppsFlyerLib.AFSDKAdapterReporter",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterReporter"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "(any AppsFlyerLib.AFSDKAdapterEventSink)?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "AFSDKAdapterEventSink",
+                    "printedName": "any AppsFlyerLib.AFSDKAdapterEventSink",
+                    "usr": "c:@M@AppsFlyerLib@objc(pl)AFSDKAdapterEventSink"
+                  }
+                ],
+                "usr": "s:Sq"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "AdapterListener",
+                "printedName": "any AppsFlyerLib.AdapterListener",
+                "usr": "c:objc(pl)AppsFlyerAdapterListener"
+              }
+            ],
+            "declKind": "Constructor",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC4sink8listenerAcA0D9EventSink_pSg_So0aB15AdapterListener_ptcfc",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC4sink8listenerAcA0D9EventSink_pSg_So0aB15AdapterListener_ptcfc",
+            "moduleName": "AppsFlyerLib",
+            "init_kind": "Designated"
+          },
+          {
+            "kind": "Var",
+            "name": "isActive",
+            "printedName": "isActive",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Bool",
+                "printedName": "Swift.Bool",
+                "usr": "s:Sb"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC8isActiveSbvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC8isActiveSbvp",
+            "moduleName": "AppsFlyerLib",
+            "declAttributes": [
+              "Final"
+            ],
+            "accessors": [
+              {
+                "kind": "Accessor",
+                "name": "Get",
+                "printedName": "Get()",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Bool",
+                    "printedName": "Swift.Bool",
+                    "usr": "s:Sb"
+                  }
+                ],
+                "declKind": "Accessor",
+                "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC8isActiveSbvg",
+                "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC8isActiveSbvg",
+                "moduleName": "AppsFlyerLib",
+                "declAttributes": [
+                  "Final"
+                ],
+                "accessorKind": "get"
+              }
+            ]
+          },
+          {
+            "kind": "Function",
+            "name": "invalidate",
+            "printedName": "invalidate()",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterReporterC10invalidateyyF",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC10invalidateyyF",
+            "moduleName": "AppsFlyerLib",
+            "declAttributes": [
+              "Final"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "reportEvent",
+            "printedName": "reportEvent(name:values:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "String",
+                "printedName": "Swift.String",
+                "usr": "s:SS"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "[Swift.String : Any]?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Dictionary",
+                    "printedName": "[Swift.String : Any]",
+                    "children": [
+                      {
+                        "kind": "TypeNominal",
+                        "name": "String",
+                        "printedName": "Swift.String",
+                        "usr": "s:SS"
+                      },
+                      {
+                        "kind": "TypeNominal",
+                        "name": "ProtocolComposition",
+                        "printedName": "Any"
+                      }
+                    ],
+                    "usr": "s:SD"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterReporter(im)reportEventWithName:values:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC11reportEvent4name6valuesySS_SDySSypGSgtF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "reportEventWithName:values:",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "reportPluginInfo",
+            "printedName": "reportPluginInfo(plugin:version:additionalParams:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Plugin",
+                "printedName": "AppsFlyerLib.Plugin",
+                "usr": "c:@E@AFSDKPlugin"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "String",
+                "printedName": "Swift.String",
+                "usr": "s:SS"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "[Swift.String : Swift.String]?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Dictionary",
+                    "printedName": "[Swift.String : Swift.String]",
+                    "children": [
+                      {
+                        "kind": "TypeNominal",
+                        "name": "String",
+                        "printedName": "Swift.String",
+                        "usr": "s:SS"
+                      },
+                      {
+                        "kind": "TypeNominal",
+                        "name": "String",
+                        "printedName": "Swift.String",
+                        "usr": "s:SS"
+                      }
+                    ],
+                    "usr": "s:SD"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterReporter(im)reportPluginInfoWithPlugin:version:additionalParams:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC16reportPluginInfo6plugin7version16additionalParamsySo11AFSDKPluginV_SSSDyS2SGSgtF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "reportPluginInfoWithPlugin:version:additionalParams:",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Constructor",
+            "name": "init",
+            "printedName": "init()",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "AFSDKAdapterReporter",
+                "printedName": "AppsFlyerLib.AFSDKAdapterReporter",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterReporter"
+              }
+            ],
+            "declKind": "Constructor",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterReporter(im)init",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterCACycfc",
+            "moduleName": "AppsFlyerLib",
+            "overriding": true,
+            "implicit": true,
+            "objc_name": "init",
+            "declAttributes": [
+              "Dynamic",
+              "ObjC",
+              "Override"
+            ],
+            "init_kind": "Designated"
+          }
+        ],
+        "declKind": "Class",
+        "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterReporter",
+        "mangledName": "$s12AppsFlyerLib20AFSDKAdapterReporterC",
+        "moduleName": "AppsFlyerLib",
+        "declAttributes": [
+          "Final",
+          "RawDocComment",
+          "ObjC"
+        ],
+        "superclassUsr": "c:objc(cs)NSObject",
+        "superclassNames": [
+          "ObjectiveC.NSObject"
+        ],
+        "conformances": [
+          {
+            "kind": "Conformance",
+            "name": "Copyable",
+            "printedName": "Copyable",
+            "usr": "s:s8CopyableP",
+            "mangledName": "$ss8CopyableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Escapable",
+            "printedName": "Escapable",
+            "usr": "s:s9EscapableP",
+            "mangledName": "$ss9EscapableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Equatable",
+            "printedName": "Equatable",
+            "usr": "s:SQ",
+            "mangledName": "$sSQ"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Hashable",
+            "printedName": "Hashable",
+            "usr": "s:SH",
+            "mangledName": "$sSH"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CVarArg",
+            "printedName": "CVarArg",
+            "usr": "s:s7CVarArgP",
+            "mangledName": "$ss7CVarArgP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObservingPublishing",
+            "printedName": "_KeyValueCodingAndObservingPublishing",
+            "usr": "s:10Foundation37_KeyValueCodingAndObservingPublishingP",
+            "mangledName": "$s10Foundation37_KeyValueCodingAndObservingPublishingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObserving",
+            "printedName": "_KeyValueCodingAndObserving",
+            "usr": "s:10Foundation27_KeyValueCodingAndObservingP",
+            "mangledName": "$s10Foundation27_KeyValueCodingAndObservingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomStringConvertible",
+            "printedName": "CustomStringConvertible",
+            "usr": "s:s23CustomStringConvertibleP",
+            "mangledName": "$ss23CustomStringConvertibleP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomDebugStringConvertible",
+            "printedName": "CustomDebugStringConvertible",
+            "usr": "s:s28CustomDebugStringConvertibleP",
+            "mangledName": "$ss28CustomDebugStringConvertibleP"
+          }
+        ]
+      },
+      {
+        "kind": "TypeDecl",
+        "name": "AFSDKAdapterRegistryFactory",
+        "printedName": "AFSDKAdapterRegistryFactory",
+        "children": [
+          {
+            "kind": "Function",
+            "name": "createRegistry",
+            "printedName": "createRegistry(owner:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "AFSDKAdapterRegistry",
+                "printedName": "AppsFlyerLib.AFSDKAdapterRegistry",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "AppsFlyerLib",
+                "printedName": "AppsFlyerLib.AppsFlyerLib",
+                "usr": "c:objc(cs)AppsFlyerLib"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistryFactory(cm)createRegistryWithOwner:",
+            "mangledName": "$s12AppsFlyerLib27AFSDKAdapterRegistryFactoryC06createE05ownerAA0dE0CSoAAC_tFZ",
+            "moduleName": "AppsFlyerLib",
+            "static": true,
+            "objc_name": "createRegistryWithOwner:",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "setTestRegistry",
+            "printedName": "setTestRegistry(_:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "AFSDKAdapterRegistry",
+                "printedName": "AppsFlyerLib.AFSDKAdapterRegistry",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "s:12AppsFlyerLib27AFSDKAdapterRegistryFactoryC07setTestE0yyAA0dE0CFZ",
+            "mangledName": "$s12AppsFlyerLib27AFSDKAdapterRegistryFactoryC07setTestE0yyAA0dE0CFZ",
+            "moduleName": "AppsFlyerLib",
+            "static": true,
+            "declAttributes": [
+              "Final"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "resetToDefault",
+            "printedName": "resetToDefault()",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "s:12AppsFlyerLib27AFSDKAdapterRegistryFactoryC14resetToDefaultyyFZ",
+            "mangledName": "$s12AppsFlyerLib27AFSDKAdapterRegistryFactoryC14resetToDefaultyyFZ",
+            "moduleName": "AppsFlyerLib",
+            "static": true,
+            "declAttributes": [
+              "Final"
+            ],
+            "funcSelfKind": "NonMutating"
+          }
+        ],
+        "declKind": "Class",
+        "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistryFactory",
+        "mangledName": "$s12AppsFlyerLib27AFSDKAdapterRegistryFactoryC",
+        "moduleName": "AppsFlyerLib",
+        "objc_name": "AFSDKAdapterRegistryFactory",
+        "declAttributes": [
+          "Final",
+          "ObjC",
+          "RawDocComment"
+        ],
+        "superclassUsr": "c:objc(cs)NSObject",
+        "inheritsConvenienceInitializers": true,
+        "superclassNames": [
+          "ObjectiveC.NSObject"
+        ],
+        "conformances": [
+          {
+            "kind": "Conformance",
+            "name": "Copyable",
+            "printedName": "Copyable",
+            "usr": "s:s8CopyableP",
+            "mangledName": "$ss8CopyableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Escapable",
+            "printedName": "Escapable",
+            "usr": "s:s9EscapableP",
+            "mangledName": "$ss9EscapableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Equatable",
+            "printedName": "Equatable",
+            "usr": "s:SQ",
+            "mangledName": "$sSQ"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Hashable",
+            "printedName": "Hashable",
+            "usr": "s:SH",
+            "mangledName": "$sSH"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CVarArg",
+            "printedName": "CVarArg",
+            "usr": "s:s7CVarArgP",
+            "mangledName": "$ss7CVarArgP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObservingPublishing",
+            "printedName": "_KeyValueCodingAndObservingPublishing",
+            "usr": "s:10Foundation37_KeyValueCodingAndObservingPublishingP",
+            "mangledName": "$s10Foundation37_KeyValueCodingAndObservingPublishingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObserving",
+            "printedName": "_KeyValueCodingAndObserving",
+            "usr": "s:10Foundation27_KeyValueCodingAndObservingP",
+            "mangledName": "$s10Foundation27_KeyValueCodingAndObservingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomStringConvertible",
+            "printedName": "CustomStringConvertible",
+            "usr": "s:s23CustomStringConvertibleP",
+            "mangledName": "$ss23CustomStringConvertibleP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomDebugStringConvertible",
+            "printedName": "CustomDebugStringConvertible",
+            "usr": "s:s28CustomDebugStringConvertibleP",
+            "mangledName": "$ss28CustomDebugStringConvertibleP"
+          }
+        ]
+      },
+      {
+        "kind": "TypeDecl",
+        "name": "AFSDKAdapterRegistry",
+        "printedName": "AFSDKAdapterRegistry",
+        "children": [
+          {
+            "kind": "Var",
+            "name": "queue",
+            "printedName": "queue",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "DispatchQueue",
+                "printedName": "Dispatch.DispatchQueue",
+                "usr": "c:objc(cs)OS_dispatch_queue"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterRegistryC5queue33_FA94A311F68C158733BED62FC619B2E2LLSo012OS_dispatch_F0Cvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC5queue33_FA94A311F68C158733BED62FC619B2E2LLSo012OS_dispatch_F0Cvp",
+            "moduleName": "AppsFlyerLib",
+            "isInternal": true,
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "AccessControl"
+            ],
+            "fixedbinaryorder": 0,
+            "isLet": true,
+            "hasStorage": true
+          },
+          {
+            "kind": "Var",
+            "name": "entries",
+            "printedName": "entries",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Dictionary",
+                "printedName": "[Swift.ObjectIdentifier : AppsFlyerLib.AFSDKAdapterRegistry.Entry]",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "ObjectIdentifier",
+                    "printedName": "Swift.ObjectIdentifier",
+                    "usr": "s:SO"
+                  },
+                  {
+                    "kind": "TypeNominal",
+                    "name": "Entry",
+                    "printedName": "AppsFlyerLib.AFSDKAdapterRegistry.Entry",
+                    "usr": "s:12AppsFlyerLib20AFSDKAdapterRegistryC5Entry33_FA94A311F68C158733BED62FC619B2E2LLV"
+                  }
+                ],
+                "usr": "s:SD"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterRegistryC7entries33_FA94A311F68C158733BED62FC619B2E2LLSDySOAC5EntryAELLVGvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC7entries33_FA94A311F68C158733BED62FC619B2E2LLSDySOAC5EntryAELLVGvp",
+            "moduleName": "AppsFlyerLib",
+            "isInternal": true,
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "AccessControl"
+            ],
+            "fixedbinaryorder": 1,
+            "hasStorage": true
+          },
+          {
+            "kind": "Var",
+            "name": "sink",
+            "printedName": "sink",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "WeakStorage",
+                "printedName": "(any AppsFlyerLib.AFSDKAdapterEventSink)?"
+              }
+            ],
+            "declKind": "Var",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterRegistryC4sink33_FA94A311F68C158733BED62FC619B2E2LLAA0D9EventSink_pSgvp",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC4sink33_FA94A311F68C158733BED62FC619B2E2LLAA0D9EventSink_pSgvp",
+            "moduleName": "AppsFlyerLib",
+            "isInternal": true,
+            "declAttributes": [
+              "HasInitialValue",
+              "Final",
+              "HasStorage",
+              "ReferenceOwnership",
+              "AccessControl"
+            ],
+            "fixedbinaryorder": 2,
+            "ownership": 1,
+            "hasStorage": true
+          },
+          {
+            "kind": "Constructor",
+            "name": "init",
+            "printedName": "init(sink:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "AFSDKAdapterRegistry",
+                "printedName": "AppsFlyerLib.AFSDKAdapterRegistry",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "(any AppsFlyerLib.AFSDKAdapterEventSink)?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "AFSDKAdapterEventSink",
+                    "printedName": "any AppsFlyerLib.AFSDKAdapterEventSink",
+                    "usr": "c:@M@AppsFlyerLib@objc(pl)AFSDKAdapterEventSink"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Constructor",
+            "usr": "s:12AppsFlyerLib20AFSDKAdapterRegistryC4sinkAcA0D9EventSink_pSg_tcfc",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC4sinkAcA0D9EventSink_pSg_tcfc",
+            "moduleName": "AppsFlyerLib",
+            "init_kind": "Designated"
+          },
+          {
+            "kind": "Function",
+            "name": "registerListener",
+            "printedName": "registerListener(_:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "(any AppsFlyerLib.AdapterReporter)?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "AdapterReporter",
+                    "printedName": "any AppsFlyerLib.AdapterReporter",
+                    "usr": "c:objc(pl)AppsFlyerAdapterReporter"
+                  }
+                ],
+                "usr": "s:Sq"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "(any AppsFlyerLib.AdapterListener)?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "AdapterListener",
+                    "printedName": "any AppsFlyerLib.AdapterListener",
+                    "usr": "c:objc(pl)AppsFlyerAdapterListener"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)registerListener:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC16registerListenerySo0aB15AdapterReporter_pSgSo0abhG0_pSgF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "registerListener:",
+            "declAttributes": [
+              "Final",
+              "ObjC",
+              "DiscardableResult"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "unregisterListener",
+            "printedName": "unregisterListener(_:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "(any AppsFlyerLib.AdapterListener)?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "AdapterListener",
+                    "printedName": "any AppsFlyerLib.AdapterListener",
+                    "usr": "c:objc(pl)AppsFlyerAdapterListener"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)unregisterListener:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC18unregisterListeneryySo0ab7AdapterG0_pSgF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "unregisterListener:",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "unregisterListener",
+            "printedName": "unregisterListener(_:reporter:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "(any AppsFlyerLib.AdapterListener)?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "AdapterListener",
+                    "printedName": "any AppsFlyerLib.AdapterListener",
+                    "usr": "c:objc(pl)AppsFlyerAdapterListener"
+                  }
+                ],
+                "usr": "s:Sq"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Optional",
+                "printedName": "(any AppsFlyerLib.AdapterReporter)?",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "AdapterReporter",
+                    "printedName": "any AppsFlyerLib.AdapterReporter",
+                    "usr": "c:objc(pl)AppsFlyerAdapterReporter"
+                  }
+                ],
+                "usr": "s:Sq"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)unregisterListener:reporter:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC18unregisterListener_8reporterySo0ab7AdapterG0_pSg_So0abI8Reporter_pSgtF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "unregisterListener:reporter:",
+            "declAttributes": [
+              "Final",
+              "ObjC",
+              "RawDocComment"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "clear",
+            "printedName": "clear()",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)clear",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC5clearyyF",
+            "moduleName": "AppsFlyerLib",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "hasListeners",
+            "printedName": "hasListeners()",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Bool",
+                "printedName": "Swift.Bool",
+                "usr": "s:Sb"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)hasListeners",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC12hasListenersSbyF",
+            "moduleName": "AppsFlyerLib",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "dispatchConversionData",
+            "printedName": "dispatchConversionData(_:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Dictionary",
+                "printedName": "[Swift.String : Any]",
+                "children": [
+                  {
+                    "kind": "TypeNominal",
+                    "name": "String",
+                    "printedName": "Swift.String",
+                    "usr": "s:SS"
+                  },
+                  {
+                    "kind": "TypeNominal",
+                    "name": "ProtocolComposition",
+                    "printedName": "Any"
+                  }
+                ],
+                "usr": "s:SD"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)dispatchConversionData:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC22dispatchConversionDatayySDySSypGF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "dispatchConversionData:",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "dispatchConversionError",
+            "printedName": "dispatchConversionError(_:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "Error",
+                "printedName": "any Swift.Error",
+                "usr": "s:s5ErrorP"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)dispatchConversionError:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC23dispatchConversionErroryys0H0_pF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "dispatchConversionError:",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Function",
+            "name": "dispatchDeepLinkResult",
+            "printedName": "dispatchDeepLinkResult(_:)",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "Void",
+                "printedName": "()"
+              },
+              {
+                "kind": "TypeNominal",
+                "name": "DeepLinkResult",
+                "printedName": "AppsFlyerLib.DeepLinkResult",
+                "usr": "c:objc(cs)AppsFlyerDeepLinkResult"
+              }
+            ],
+            "declKind": "Func",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)dispatchDeepLinkResult:",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC22dispatchDeepLinkResultyySo0abghI0CF",
+            "moduleName": "AppsFlyerLib",
+            "objc_name": "dispatchDeepLinkResult:",
+            "declAttributes": [
+              "Final",
+              "ObjC"
+            ],
+            "funcSelfKind": "NonMutating"
+          },
+          {
+            "kind": "Constructor",
+            "name": "init",
+            "printedName": "init()",
+            "children": [
+              {
+                "kind": "TypeNominal",
+                "name": "AFSDKAdapterRegistry",
+                "printedName": "AppsFlyerLib.AFSDKAdapterRegistry",
+                "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry"
+              }
+            ],
+            "declKind": "Constructor",
+            "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry(im)init",
+            "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryCACycfc",
+            "moduleName": "AppsFlyerLib",
+            "overriding": true,
+            "implicit": true,
+            "objc_name": "init",
+            "declAttributes": [
+              "Dynamic",
+              "ObjC",
+              "Override"
+            ],
+            "init_kind": "Designated"
+          }
+        ],
+        "declKind": "Class",
+        "usr": "c:@M@AppsFlyerLib@objc(cs)AFSDKAdapterRegistry",
+        "mangledName": "$s12AppsFlyerLib20AFSDKAdapterRegistryC",
+        "moduleName": "AppsFlyerLib",
+        "objc_name": "AFSDKAdapterRegistry",
+        "declAttributes": [
+          "Final",
+          "ObjC",
+          "RawDocComment"
+        ],
+        "superclassUsr": "c:objc(cs)NSObject",
+        "superclassNames": [
+          "ObjectiveC.NSObject"
+        ],
+        "conformances": [
+          {
+            "kind": "Conformance",
+            "name": "Copyable",
+            "printedName": "Copyable",
+            "usr": "s:s8CopyableP",
+            "mangledName": "$ss8CopyableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Escapable",
+            "printedName": "Escapable",
+            "usr": "s:s9EscapableP",
+            "mangledName": "$ss9EscapableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Equatable",
+            "printedName": "Equatable",
+            "usr": "s:SQ",
+            "mangledName": "$sSQ"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Hashable",
+            "printedName": "Hashable",
+            "usr": "s:SH",
+            "mangledName": "$sSH"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CVarArg",
+            "printedName": "CVarArg",
+            "usr": "s:s7CVarArgP",
+            "mangledName": "$ss7CVarArgP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObservingPublishing",
+            "printedName": "_KeyValueCodingAndObservingPublishing",
+            "usr": "s:10Foundation37_KeyValueCodingAndObservingPublishingP",
+            "mangledName": "$s10Foundation37_KeyValueCodingAndObservingPublishingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObserving",
+            "printedName": "_KeyValueCodingAndObserving",
+            "usr": "s:10Foundation27_KeyValueCodingAndObservingP",
+            "mangledName": "$s10Foundation27_KeyValueCodingAndObservingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomStringConvertible",
+            "printedName": "CustomStringConvertible",
+            "usr": "s:s23CustomStringConvertibleP",
+            "mangledName": "$ss23CustomStringConvertibleP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomDebugStringConvertible",
+            "printedName": "CustomDebugStringConvertible",
+            "usr": "s:s28CustomDebugStringConvertibleP",
+            "mangledName": "$ss28CustomDebugStringConvertibleP"
+          }
+        ]
+      },
+      {
+        "kind": "TypeDecl",
+        "name": "AppsFlyerLib",
+        "printedName": "AppsFlyerLib",
+        "declKind": "Class",
+        "usr": "c:objc(cs)AppsFlyerLib",
+        "moduleName": "AppsFlyerLib",
+        "isOpen": true,
+        "objc_name": "AppsFlyerLib",
+        "declAttributes": [
+          "ObjC",
+          "Dynamic"
+        ],
+        "superclassUsr": "c:objc(cs)NSObject",
+        "isExternal": true,
+        "inheritsConvenienceInitializers": true,
+        "superclassNames": [
+          "ObjectiveC.NSObject"
+        ],
+        "conformances": [
+          {
+            "kind": "Conformance",
+            "name": "Copyable",
+            "printedName": "Copyable",
+            "usr": "s:s8CopyableP",
+            "mangledName": "$ss8CopyableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Escapable",
+            "printedName": "Escapable",
+            "usr": "s:s9EscapableP",
+            "mangledName": "$ss9EscapableP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Equatable",
+            "printedName": "Equatable",
+            "usr": "s:SQ",
+            "mangledName": "$sSQ"
+          },
+          {
+            "kind": "Conformance",
+            "name": "Hashable",
+            "printedName": "Hashable",
+            "usr": "s:SH",
+            "mangledName": "$sSH"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CVarArg",
+            "printedName": "CVarArg",
+            "usr": "s:s7CVarArgP",
+            "mangledName": "$ss7CVarArgP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObservingPublishing",
+            "printedName": "_KeyValueCodingAndObservingPublishing",
+            "usr": "s:10Foundation37_KeyValueCodingAndObservingPublishingP",
+            "mangledName": "$s10Foundation37_KeyValueCodingAndObservingPublishingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "_KeyValueCodingAndObserving",
+            "printedName": "_KeyValueCodingAndObserving",
+            "usr": "s:10Foundation27_KeyValueCodingAndObservingP",
+            "mangledName": "$s10Foundation27_KeyValueCodingAndObservingP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomStringConvertible",
+            "printedName": "CustomStringConvertible",
+            "usr": "s:s23CustomStringConvertibleP",
+            "mangledName": "$ss23CustomStringConvertibleP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "CustomDebugStringConvertible",
+            "printedName": "CustomDebugStringConvertible",
+            "usr": "s:s28CustomDebugStringConvertibleP",
+            "mangledName": "$ss28CustomDebugStringConvertibleP"
+          },
+          {
+            "kind": "Conformance",
+            "name": "AFSDKAdapterEventSink",
+            "printedName": "AFSDKAdapterEventSink",
+            "usr": "c:@M@AppsFlyerLib@objc(pl)AFSDKAdapterEventSink",
+            "mangledName": "$s12AppsFlyerLib21AFSDKAdapterEventSinkP"
+          }
+        ]
       }
     ],
     "json_format_version": 8
@@ -6775,119 +8284,119 @@
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 225,
+      "offset": 224,
       "length": 17,
       "value": "\"IABTCF_CmpSdkID\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 280,
+      "offset": 279,
       "length": 12,
       "value": "\"cmp_sdk_id\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 328,
+      "offset": 327,
       "length": 22,
       "value": "\"IABTCF_CmpSdkVersion\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 389,
+      "offset": 388,
       "length": 17,
       "value": "\"cmp_sdk_version\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 445,
+      "offset": 444,
       "length": 22,
       "value": "\"IABTCF_PolicyVersion\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 509,
+      "offset": 508,
       "length": 16,
       "value": "\"policy_version\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 562,
+      "offset": 561,
       "length": 20,
       "value": "\"IABTCF_gdprApplies\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 622,
+      "offset": 621,
       "length": 14,
       "value": "\"gdpr_applies\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 673,
+      "offset": 672,
       "length": 17,
       "value": "\"IABTCF_TCString\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 730,
+      "offset": 729,
       "length": 10,
       "value": "\"tcstring\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 784,
+      "offset": 783,
       "length": 14,
       "value": "\"gdpr_applies\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 848,
+      "offset": 847,
       "length": 22,
       "value": "\"ad_user_data_enabled\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 927,
+      "offset": 926,
       "length": 28,
       "value": "\"ad_personalization_enabled\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 1001,
+      "offset": 1000,
       "length": 20,
       "value": "\"ad_storage_enabled\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 1050,
+      "offset": 1049,
       "length": 5,
       "value": "\"tcf\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "StringLiteral",
-      "offset": 1087,
+      "offset": 1086,
       "length": 8,
       "value": "\"manual\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerDMADataMapper.swift",
       "kind": "BooleanLiteral",
-      "offset": 1491,
+      "offset": 1485,
       "length": 4,
       "value": "true"
     },
@@ -6927,102 +8436,179 @@
       "value": "\"hasConsentForAdStorage\""
     },
     {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerConsent.swift",
+      "kind": "StringLiteral",
+      "offset": 676,
+      "length": 52,
+      "value": "\"Appsflyer Consent Data: isUserSubjectToGDPR is nil\""
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerConsent.swift",
+      "kind": "BooleanLiteral",
+      "offset": 749,
+      "length": 5,
+      "value": "false"
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerConsent.swift",
+      "kind": "StringLiteral",
+      "offset": 958,
+      "length": 55,
+      "value": "\"Appsflyer Consent Data: hasConsentForDataUsage is nil\""
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerConsent.swift",
+      "kind": "BooleanLiteral",
+      "offset": 1034,
+      "length": 5,
+      "value": "false"
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerConsent.swift",
+      "kind": "StringLiteral",
+      "offset": 1273,
+      "length": 64,
+      "value": "\"Appsflyer Consent Data: hasConsentForAdsPersonalization is nil\""
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/CMP\/AppsFlyerConsent.swift",
+      "kind": "BooleanLiteral",
+      "offset": 1358,
+      "length": 5,
+      "value": "false"
+    },
+    {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "BooleanLiteral",
-      "offset": 238,
+      "offset": 236,
       "length": 5,
       "value": "false"
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 282,
+      "offset": 280,
       "length": 5,
       "value": "\"USD\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "BooleanLiteral",
-      "offset": 333,
+      "offset": 331,
       "length": 5,
       "value": "false"
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "BooleanLiteral",
-      "offset": 384,
+      "offset": 382,
       "length": 5,
       "value": "false"
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "BooleanLiteral",
-      "offset": 432,
+      "offset": 430,
       "length": 5,
       "value": "false"
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "IntegerLiteral",
-      "offset": 492,
+      "offset": 490,
       "length": 1,
       "value": "5"
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 524,
+      "offset": 522,
       "length": 2,
       "value": "\"\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 559,
+      "offset": 557,
       "length": 2,
       "value": "\"\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
+      "kind": "BooleanLiteral",
+      "offset": 616,
+      "length": 5,
+      "value": "false"
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 631,
+      "offset": 691,
       "length": 12,
       "value": "\"debug_mode\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 672,
+      "offset": 732,
       "length": 15,
       "value": "\"currency_code\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 725,
+      "offset": 785,
       "length": 25,
       "value": "\"disable_idfv_collection\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 788,
+      "offset": 848,
       "length": 25,
       "value": "\"disable_idfa_collection\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 848,
+      "offset": 908,
       "length": 21,
       "value": "\"disable_skadnetwork\""
     },
     {
       "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
       "kind": "StringLiteral",
-      "offset": 908,
+      "offset": 968,
       "length": 27,
       "value": "\"min_time_between_sessions\""
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/AppsFlyerLibConfig\/AppsFlyerLibConfig.swift",
+      "kind": "StringLiteral",
+      "offset": 1044,
+      "length": 37,
+      "value": "\"disable_automatic_deferred_deeplink\""
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/Adapter\/AFSDKAdapterRegistry.swift",
+      "kind": "BooleanLiteral",
+      "offset": 962,
+      "length": 4,
+      "value": "true"
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/Adapter\/AFSDKAdapterRegistry.swift",
+      "kind": "StringLiteral",
+      "offset": 3068,
+      "length": 32,
+      "value": "\"com.appsflyer.adapter.registry\""
+    },
+    {
+      "filePath": "\/var\/tmp\/builds\/mobile\/ios\/appsflyer.sdk.ios\/AppsFlyerLib\/AppsFlyerLib\/Adapter\/AFSDKAdapterRegistry.swift",
+      "kind": "Dictionary",
+      "offset": 3180,
+      "length": 3,
+      "value": "[]"
     }
   ]
 }

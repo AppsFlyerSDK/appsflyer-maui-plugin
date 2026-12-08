@@ -4,8 +4,8 @@ Pinned for AppsFlyer.Maui iOS bindings (product path: static only). Trees under 
 
 | Component | Version | Release |
 | --- | --- | --- |
-| AppsFlyerLib | 7.0.4 | https://github.com/AppsFlyerSDK/AppsFlyerFramework/releases/tag/7.0.4 |
-| AppsFlyerRPC | 7.0.41 | https://github.com/AppsFlyerSDK/appsflyer-apple-rpc/releases/tag/7.0.41 |
+| AppsFlyerLib | 7.1.0 | https://github.com/AppsFlyerSDK/AppsFlyerFramework/releases/tag/7.1.0 |
+| AppsFlyerRPC | 7.1.0 | https://github.com/AppsFlyerSDK/appsflyer-apple-rpc/releases/tag/7.1.0 |
 
 ## Expected layout
 

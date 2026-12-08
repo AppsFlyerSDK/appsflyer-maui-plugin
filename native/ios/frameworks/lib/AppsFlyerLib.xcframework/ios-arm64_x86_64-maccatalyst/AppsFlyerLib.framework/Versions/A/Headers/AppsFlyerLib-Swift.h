@@ -321,6 +321,7 @@ SWIFT_CLASS_NAMED("AppsFlyerConsent")
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder;
 @end
 
+
 #endif
 #if __has_attribute(external_source_symbol)
 # pragma clang attribute pop
@@ -651,6 +652,7 @@ SWIFT_CLASS_NAMED("AppsFlyerConsent")
 - (void)encodeWithCoder:(NSCoder * _Nonnull)coder;
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder;
 @end
+
 
 #endif
 #if __has_attribute(external_source_symbol)
