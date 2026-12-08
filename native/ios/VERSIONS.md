@@ -1,6 +1,6 @@
 # iOS native XCFramework versions
 
-Pinned for AppsFlyer.Maui iOS bindings (product path: static only). Trees under `frameworks/` are committed; use this file when refreshing pins. Refresh them locally on macOS with `IOS_LIB=<tag> IOS_RPC=<tag> scripts/rc-prep-natives.sh`, then commit. `rc-release.yml` has no iOS inputs because Ubuntu runners can't codesign.
+Pinned for AppsFlyer.Maui iOS bindings (product path: static only). Trees under `frameworks/` are committed; use this file when refreshing pins. For an RC, set `ios_lib_version` and `ios_rpc_version` on `rc-release.yml`; its `prepare-ios` job refreshes them on a `macos-15` runner and updates this table. Locally, run `IOS_LIB=<tag> IOS_RPC=<tag> scripts/rc-prep-natives.sh` on macOS, then commit.
 
 | Component | Version | Release |
 | --- | --- | --- |

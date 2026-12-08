@@ -1,5 +1,5 @@
 # Stages (appsflyer-mobile-plugin-tooling/contracts/rc-release-contract.md):
-#   RC-PREP     validate-release + prepare-branch
+#   RC-PREP     validate-release + prepare-branch + prepare-ios
 #   RC-E2E      run-ci (ci.yml) + run-e2e-android + run-e2e-ios (plugin source, .af-e2e/test-plan.json)
 #   RC-PUBLISH  publish-rc (3 packages, bindings first) + open-pr + create-prerelease
 #   RC-SMOKE    rc-smoke.yml, via workflow_run on this workflow's name
@@ -11,9 +11,9 @@
 #
 # Optional native inputs (empty = keep base-branch pins):
 #   android_sdk_version / android_bridge_version
-#   (af-android-sdk-base is resolved automatically from the SDK POM on Maven Central.
-#    iOS XCFrameworks are not refreshed here: Ubuntu runners cannot codesign.
-#    Run scripts/rc-prep-natives.sh on a Mac and commit before dispatching.)
+#   (af-android-sdk-base is resolved automatically from the SDK POM on https://art.af-sdk.io/android/maven/.)
+#   ios_lib_version / ios_rpc_version
+#   (prepare-ios downloads both static XCFrameworks on macOS, where codesign can verify them.)
 #
 # Secrets:
 #   NUGET_USER     nuget.org username for Trusted Publishing (OIDC → short-lived key)
@@ -47,6 +47,16 @@ on:
         required: false
         type: string
         default: ''
+      ios_lib_version:
+        description: 'AppsFlyerLib release tag (empty = keep current; required with ios_rpc_version)'
+        required: false
+        type: string
+        default: ''
+      ios_rpc_version:
+        description: 'AppsFlyerRPC release tag (empty = keep current; required with ios_lib_version)'
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: rc-release-${{ inputs.version }}
@@ -74,10 +84,17 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           BASE_BRANCH: ${{ github.ref_name }}
+          IOS_LIB: ${{ inputs.ios_lib_version }}
+          IOS_RPC: ${{ inputs.ios_rpc_version }}
         run: |
           set -euo pipefail
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
             echo "::error::version must be X.Y.Z-rc.N (e.g. 7.0.4-rc.1); got '$VERSION'"
+            exit 1
+          fi
+          # Fail before the release branch is cut, not in prepare-ios after it was pushed.
+          if [[ -z "$IOS_LIB" && -n "$IOS_RPC" ]] || [[ -n "$IOS_LIB" && -z "$IOS_RPC" ]]; then
+            echo "::error::Set both ios_lib_version and ios_rpc_version, or neither"
             exit 1
           fi
           if [[ "$BASE_BRANCH" == releases/* ]]; then
@@ -152,10 +169,6 @@ jobs:
       contents: write
     outputs:
       head_sha: ${{ steps.push.outputs.head_sha }}
-      android_sdk: ${{ steps.natives.outputs.android_sdk }}
-      android_bridge: ${{ steps.natives.outputs.android_bridge }}
-      ios_lib: ${{ steps.natives.outputs.ios_lib }}
-      ios_rpc: ${{ steps.natives.outputs.ios_rpc }}
     env:
       VERSION: ${{ needs.validate-release.outputs.version }}
       BASE_VERSION: ${{ needs.validate-release.outputs.base_version }}
@@ -235,14 +248,10 @@ jobs:
           sed -n '1,15p' "$FILE"
 
       - name: Bump native Android pins
-        id: natives
         env:
           ANDROID_SDK: ${{ inputs.android_sdk_version }}
           ANDROID_BRIDGE: ${{ inputs.android_bridge_version }}
-        run: |
-          set -euo pipefail
-          bash scripts/rc-prep-natives.sh
-          bash scripts/native-pins.sh | tee -a "$GITHUB_OUTPUT"
+        run: bash scripts/rc-prep-natives.sh
 
       - name: Commit & push
         id: push
@@ -261,26 +270,78 @@ jobs:
           git push --set-upstream origin "$REL_BRANCH"
           echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+  # Separate job because codesign is macOS-only, while prepare-branch's GNU sed is Linux-only.
+  # Always runs (on Ubuntu when there's no iOS input) so its head_sha and pins feed every later job.
+  prepare-ios:
+    name: Refresh iOS XCFrameworks & read native pins
+    needs: [validate-release, prepare-branch]
+    runs-on: ${{ (inputs.ios_lib_version != '' && inputs.ios_rpc_version != '') && 'macos-15' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      head_sha: ${{ steps.push.outputs.head_sha }}
+      android_sdk: ${{ steps.pins.outputs.android_sdk }}
+      android_bridge: ${{ steps.pins.outputs.android_bridge }}
+      ios_lib: ${{ steps.pins.outputs.ios_lib }}
+      ios_rpc: ${{ steps.pins.outputs.ios_rpc }}
+    env:
+      VERSION: ${{ needs.validate-release.outputs.version }}
+      REL_BRANCH: ${{ needs.validate-release.outputs.release_branch }}
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-branch.outputs.head_sha }}
+
+      - name: Refresh iOS XCFrameworks
+        if: inputs.ios_lib_version != '' && inputs.ios_rpc_version != ''
+        env:
+          IOS_LIB: ${{ inputs.ios_lib_version }}
+          IOS_RPC: ${{ inputs.ios_rpc_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/rc-prep-natives.sh
+
+      - name: Read native pins
+        id: pins
+        run: bash scripts/native-pins.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Commit & push
+        id: push
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain -- native/ios)" ]]; then
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git config user.name "github-actions[bot]"
+            git add native/ios/VERSIONS.md native/ios/frameworks/lib native/ios/frameworks/rpc-static
+            git commit -m "chore: refresh iOS XCFrameworks for RC ${VERSION}"
+            # Fast-forward only: fails if anything landed on the branch after prepare-branch.
+            git push origin "HEAD:refs/heads/${REL_BRANCH}"
+          else
+            echo "No iOS changes to commit"
+          fi
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   run-ci:
     name: Lint, Test & Build (ci.yml)
-    needs: [validate-release, prepare-branch]
+    needs: [validate-release, prepare-ios]
     permissions:
       contents: read
       checks: write
     uses: ./.github/workflows/ci.yml
     with:
-      ref: ${{ needs.prepare-branch.outputs.head_sha }}
+      ref: ${{ needs.prepare-ios.outputs.head_sha }}
 
   run-e2e-android:
     name: RC-E2E Android
-    needs: [validate-release, prepare-branch]
+    needs: [validate-release, prepare-ios]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
       - name: Checkout release branch
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.prepare-branch.outputs.head_sha }}
+          ref: ${{ needs.prepare-ios.outputs.head_sha }}
 
       - name: Setup Android runner
         uses: ./.github/actions/setup-android-runner
@@ -324,14 +385,14 @@ jobs:
 
   run-e2e-ios:
     name: RC-E2E iOS
-    needs: [validate-release, prepare-branch]
+    needs: [validate-release, prepare-ios]
     runs-on: macos-15
     timeout-minutes: 75
     steps:
       - name: Checkout release branch
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.prepare-branch.outputs.head_sha }}
+          ref: ${{ needs.prepare-ios.outputs.head_sha }}
 
       - name: Select Xcode 26
         run: bash scripts/select-xcode26.sh
@@ -376,7 +437,7 @@ jobs:
   # dependencies resolve the moment it is listed.
   publish-rc:
     name: Publish RC to nuget.org
-    needs: [validate-release, prepare-branch, run-ci, run-e2e-android, run-e2e-ios]
+    needs: [validate-release, prepare-ios, run-ci, run-e2e-android, run-e2e-ios]
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -386,7 +447,7 @@ jobs:
       - name: Checkout release branch
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.prepare-branch.outputs.head_sha }}
+          ref: ${{ needs.prepare-ios.outputs.head_sha }}
 
       - name: Pack and publish RC
         uses: ./.github/actions/pack-and-push
@@ -399,7 +460,7 @@ jobs:
 
   open-pr:
     name: Open or update release PR
-    needs: [validate-release, prepare-branch, publish-rc]
+    needs: [validate-release, prepare-ios, publish-rc]
     # Soft-fail: a PR glitch must not fail the parent after nuget.org push (rc-smoke keys off success).
     continue-on-error: true
     runs-on: ubuntu-latest
@@ -436,7 +497,7 @@ jobs:
 
   create-prerelease:
     name: Create GitHub prerelease
-    needs: [validate-release, prepare-branch, publish-rc]
+    needs: [validate-release, prepare-ios, publish-rc]
     # Required on real publishes: rc-smoke.yml anchors post-tag diff checks on refs/tags/$VERSION.
     # Skipped on dry runs so a dry run never cuts an immovable tag ahead of the real publish.
     if: inputs.dry_run != true
@@ -468,7 +529,7 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ needs.validate-release.outputs.version }}
-          target_commitish: ${{ needs.prepare-branch.outputs.head_sha }}
+          target_commitish: ${{ needs.prepare-ios.outputs.head_sha }}
           name: Release Candidate ${{ needs.validate-release.outputs.version }}
           body_path: release_notes.md
           prerelease: true
@@ -476,7 +537,7 @@ jobs:
   # Summary + Slack notification (CI_SLACK_HOOK matches RN; format matches #mobile_releases bots).
   rc-summary:
     name: RC summary & notify
-    needs: [validate-release, run-ci, prepare-branch, run-e2e-android, run-e2e-ios, publish-rc, open-pr, create-prerelease]
+    needs: [validate-release, run-ci, prepare-branch, prepare-ios, run-e2e-android, run-e2e-ios, publish-rc, open-pr, create-prerelease]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -486,6 +547,7 @@ jobs:
       VALIDATE: ${{ needs.validate-release.result }}
       CI: ${{ needs.run-ci.result }}
       PREPARE: ${{ needs.prepare-branch.result }}
+      PREPARE_IOS: ${{ needs.prepare-ios.result }}
       E2E_ANDROID: ${{ needs.run-e2e-android.result }}
       E2E_IOS: ${{ needs.run-e2e-ios.result }}
       PUBLISH: ${{ needs.publish-rc.result }}
@@ -493,10 +555,10 @@ jobs:
       PRERELEASE: ${{ needs.create-prerelease.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       REPO: ${{ github.repository }}
-      ANDROID_SDK: ${{ needs.prepare-branch.outputs.android_sdk }}
-      ANDROID_BRIDGE: ${{ needs.prepare-branch.outputs.android_bridge }}
-      IOS_LIB: ${{ needs.prepare-branch.outputs.ios_lib }}
-      IOS_RPC: ${{ needs.prepare-branch.outputs.ios_rpc }}
+      ANDROID_SDK: ${{ needs.prepare-ios.outputs.android_sdk }}
+      ANDROID_BRIDGE: ${{ needs.prepare-ios.outputs.android_bridge }}
+      IOS_LIB: ${{ needs.prepare-ios.outputs.ios_lib }}
+      IOS_RPC: ${{ needs.prepare-ios.outputs.ios_rpc }}
     steps:
       - name: Write RC summary & build Slack message
         id: summary
@@ -511,6 +573,7 @@ jobs:
             echo "| --- | --- |"
             echo "| RC-PREP validate | $VALIDATE |"
             echo "| RC-PREP branch | $PREPARE |"
+            echo "| RC-PREP iOS frameworks | $PREPARE_IOS |"
             echo "| Lint, Test & Build | $CI |"
             echo "| RC-E2E Android | $E2E_ANDROID |"
             echo "| RC-E2E iOS | $E2E_IOS |"
@@ -525,7 +588,7 @@ jobs:
           # open-pr is soft-fail (continue-on-error); create-prerelease is hard-required on real
           # publishes (rc-smoke anchors on refs/tags/$VERSION) and skipped on dry runs.
           HARD_OK=true
-          for r in "$VALIDATE" "$PREPARE" "$CI" "$E2E_ANDROID" "$E2E_IOS" "$PUBLISH"; do
+          for r in "$VALIDATE" "$PREPARE" "$PREPARE_IOS" "$CI" "$E2E_ANDROID" "$E2E_IOS" "$PUBLISH"; do
             if [[ "$r" != "success" ]]; then HARD_OK=false; fi
           done
           if [[ "$DRY_RUN" != "true" && "$PRERELEASE" != "success" ]]; then
@@ -608,6 +671,8 @@ jobs:
                 FAILED_AT="validate-release"
               elif [[ "$PREPARE" != "success" ]]; then
                 FAILED_AT="prepare-branch"
+              elif [[ "$PREPARE_IOS" != "success" ]]; then
+                FAILED_AT="prepare-ios"
               elif [[ "$CI" != "success" || "$E2E_ANDROID" != "success" || "$E2E_IOS" != "success" ]]; then
                 failed_checks=()
                 [[ "$CI" != "success" ]] && failed_checks+=("run-ci")

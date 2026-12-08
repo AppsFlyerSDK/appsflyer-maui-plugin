@@ -19,7 +19,7 @@ Scope: this manual covers the RC pipeline through the production publish workflo
 
 - Write access to the plugin repo on GitHub.
 - Repo secrets set. Ask an admin if one is missing.
-- The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). You can leave them as-is, or pass the optional workflow inputs in step 1 so `RC-PREP` bumps Android Maven pins only. Refresh committed iOS XCFrameworks locally on macOS before dispatching (see [iOS framework verification](#ios-framework-verification)).
+- The native SDK versions you intend to ship. Check what the branch pins today: [iOS](../native/ios/VERSIONS.md) and [Android](UPDATING.md#where-the-versions-live). You can leave them as-is, or pass the optional workflow inputs in step 1 so `RC-PREP` bumps the Android Maven pins and refreshes the iOS XCFrameworks (see [iOS framework verification](#ios-framework-verification)).
 
 ### Secrets
 
@@ -47,7 +47,7 @@ The first successful OIDC login activates each policy from â€œpartially activeâ€
 
 | Stage | Platform | Runner label |
 | --- | --- | --- |
-| `RC-PREP`, `RC-PROMOTE` | n/a | `ubuntu-latest` |
+| `RC-PREP`, `RC-PROMOTE` | n/a | `ubuntu-latest` (`prepare-ios` moves to `macos-15` when the iOS inputs are set) |
 | `RC-PUBLISH` (`publish-rc`), `RC-RELEASE` (`publish-to-nuget`) | n/a | `macos-15` |
 | `RC-E2E`, `RC-SMOKE` | Android | `ubuntu-latest` (emulator via `reactivecircus/android-emulator-runner`) |
 | `RC-E2E`, `RC-SMOKE` | iOS | `macos-15` |
@@ -86,14 +86,12 @@ On iOS, `user_id_in_payload` and `additional_data_in_payload` use unmatchable se
 
 #### iOS framework verification
 
-`rc-release.yml` has no iOS version inputs. You refresh the iOS XCFrameworks locally on macOS with `scripts/rc-prep-natives.sh` (set `IOS_LIB` and `IOS_RPC`), commit the result to the base branch, then dispatch the workflow. The script verifies the refreshed XCFrameworks before it updates [`VERSIONS.md`](../native/ios/VERSIONS.md):
+Set `ios_lib_version` and `ios_rpc_version` in step 1 and the `prepare-ios` job refreshes both static XCFrameworks on a `macos-15` runner, then commits them to the release branch. It runs `scripts/rc-prep-natives.sh` with `IOS_LIB` and `IOS_RPC`, which verifies the downloaded XCFrameworks before it updates [`VERSIONS.md`](../native/ios/VERSIONS.md):
 
 - `codesign --verify --strict -R "=anchor apple generic ..."` on both XCFrameworks, then `TeamIdentifier=6UQAD4B3U2` (`AF_TEAM_ID` at the top of the script).
 - `nm -gU` on every `AppsFlyerRPC` slice for the `AppsFlyerRPCBridge` class symbol that the iOS binding force-links with `-u`. If an RPC bump renames the class or module, prep fails here instead of at consumer link time.
 
-`codesign` exists only on macOS, and `RC-PREP` runs on `ubuntu-latest`, so the workflow can't refresh iOS natives. The script still fails closed with `codesign not available` when the tool is missing. To ship new iOS natives in an RC:
-
-- Run `scripts/rc-prep-natives.sh` on a Mac with `IOS_LIB` and `IOS_RPC` set, commit the result to the base branch, then dispatch `rc-release.yml`. `RC-PREP` ships whatever iOS frameworks the base branch holds.
+`codesign` exists only on macOS, so `prepare-ios` runs on `macos-15` when both iOS inputs are set and on `ubuntu-latest` otherwise. The script fails closed with `codesign not available` anywhere the tool is missing. A failed verification stops the RC before E2E, and the release branch keeps the frameworks it had. You can still run the script on a Mac and commit to the base branch before dispatching; with the iOS inputs empty, `RC-PREP` ships whatever iOS frameworks the base branch holds.
 
 The Team ID check can't cover an unsigned static zip, and the script doesn't compare zip hashes. If AppsFlyer legitimately changes its Apple team, the script fails with `Unexpected TeamIdentifier`. Confirm the new team ID with the iOS SDK owners, then update `AF_TEAM_ID`. Don't bypass the check.
 
@@ -101,7 +99,7 @@ The Team ID check can't cover an unsigned static zip, and the script doesn't com
 
 | Stage | What it does | Workflow file | Job or trigger |
 | --- | --- | --- | --- |
-| `RC-PREP` | Validates inputs, cuts the release branch, applies version bumps, optional Android native pin bump | `.github/workflows/rc-release.yml` | prepare job, `workflow_dispatch` |
+| `RC-PREP` | Validates inputs, cuts the release branch, applies version bumps, optional Android pin bump and iOS XCFramework refresh | `.github/workflows/rc-release.yml` | `validate-release`, `prepare-branch`, and `prepare-ios` jobs, `workflow_dispatch` |
 | `RC-E2E` | Runs the E2E plan on plugin source, Android and iOS | `.github/workflows/rc-release.yml` | Android and iOS E2E jobs, run after `RC-PREP` |
 | `RC-PUBLISH` | Packs and pushes the RC to NuGet (honors `dry_run`) | `.github/workflows/rc-release.yml` | publish job, needs E2E `success` |
 | `RC-SMOKE` | Installs the published RC into the smoke app and runs `SMOKE-001` to `SMOKE-003` | `.github/workflows/rc-smoke.yml` | `workflow_run` after RC release, or `workflow_dispatch` |
@@ -131,11 +129,13 @@ Job names inside each file can differ from the stage IDs. The table is the mappi
    | --- | --- | --- |
    | `version` | `7.0.4-rc.1` | Must match `^\d+\.\d+\.\d+-rc\.\d+$`. |
    | `dry_run` | `true` (default) | `true`: cut branch, run E2E, pack, open PR; skip NuGet push and `create-prerelease` (no prerelease tag created). `false`: also push the three packages to nuget.org and create the prerelease tag. |
-   | `android_sdk_version` | `7.0.4` | Optional. With `android_bridge_version`, bumps `native/android/shim/build.gradle.kts` and the Android binding csproj (`af-android-sdk-base` is resolved from the SDK POM on Maven Central). Empty = keep current. |
+   | `android_sdk_version` | `7.0.4` | Optional. With `android_bridge_version`, bumps `native/android/shim/build.gradle.kts` and the Android binding csproj (`af-android-sdk-base` is resolved from the SDK POM on `https://art.af-sdk.io/android/maven/`). Empty = keep current. |
    | `android_bridge_version` | `7.0.13` | Optional. Required when `android_sdk_version` is set. |
+   | `ios_lib_version` | `7.0.4` | Optional. AppsFlyerLib release tag on `AppsFlyerSDK/AppsFlyerFramework`. Set it together with `ios_rpc_version`. To move only the RPC, pass the current AppsFlyerLib tag from [`VERSIONS.md`](../native/ios/VERSIONS.md). |
+   | `ios_rpc_version` | `7.0.41` | Optional. AppsFlyerRPC release tag on `AppsFlyerSDK/appsflyer-apple-rpc`. Set it together with `ios_lib_version`. |
 4. Click **Run workflow**.
 
-Leave the native inputs empty to ship whatever the base branch already pins. Set the Android inputs when this RC should move the Android natives; `RC-PREP` commits those changes on the release branch via `scripts/rc-prep-natives.sh`. iOS natives aren't a workflow input. Refresh them on a Mac first (see [iOS framework verification](#ios-framework-verification)).
+Leave the native inputs empty to ship whatever the base branch already pins. Set the Android or iOS pair when this RC should move those natives; `RC-PREP` commits the changes on the release branch via `scripts/rc-prep-natives.sh`. Setting only one input of a pair fails `validate-release` before the branch is cut.
 
 The release branch freezes at this point (`releases/<major>.x.x/<major>.<minor>.x/<version>`, e.g. `releases/7.x.x/7.0.x/7.0.4-rc.1`). Every later job in this run checks out that branch tip. Fixes pushed to the base branch do not reach the in-flight RC. Push RC fixes to the release branch, then re-dispatch this workflow. Once the RC is on nuget.org, any change other than `CHANGELOG.md` or `README.md` fails the smoke post-tag check, so ship it as `rc.N+1`.
 

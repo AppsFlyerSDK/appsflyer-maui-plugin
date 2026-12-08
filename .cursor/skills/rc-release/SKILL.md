@@ -28,7 +28,7 @@ This skill is a thin pointer. The tooling repo owns the contract text.
 
 | Stage | Workflow file | Job or trigger |
 | --- | --- | --- |
-| `RC-PREP` | `.github/workflows/rc-release.yml` | prepare job (`workflow_dispatch`); optional Android Maven pins via `scripts/rc-prep-natives.sh` (no iOS inputs; refresh XCFrameworks locally on macOS) |
+| `RC-PREP` | `.github/workflows/rc-release.yml` | `validate-release`, `prepare-branch`, `prepare-ios` (`workflow_dispatch`); optional Android Maven pins and iOS XCFramework refresh via `scripts/rc-prep-natives.sh` |
 | `RC-E2E` | `.github/workflows/rc-release.yml` | Android and iOS E2E jobs, after `RC-PREP` |
 | `RC-PUBLISH` | `.github/workflows/rc-release.yml` | publish job (honors `dry_run`) |
 | `RC-SMOKE` | `.github/workflows/rc-smoke.yml` | `workflow_run` on RC release success, or `workflow_dispatch` |
@@ -44,7 +44,7 @@ Job names inside the files can differ from stage IDs. Check the YAML before you 
 - Scenario runner: `scripts/af-scenario-runner.sh`, copied from the tooling repo at commit `c99620093d4f9e8eac385936217cab422575b2ff` (the repo has no tags). The header in the script records this pin and the local ports applied on top of it.
 - Plans: `.af-e2e/test-plan.json` (E2E) and `.af-smoke/rc-test-plan.json` (smoke).
 - QA app: package/bundle `com.appsflyer.engagement` (shared with Flutter/RN/Capacitor QA), URL scheme `afqa-maui://`.
-- Runner labels: `ubuntu-latest` (Android E2E, promote, and the lightweight validate, release, summary, and failure-notify jobs) and `macos-15` (iOS E2E, `publish-rc`, and `publish-to-nuget`).
+- Runner labels: `ubuntu-latest` (Android E2E, promote, and the lightweight validate, release, summary, and failure-notify jobs) and `macos-15` (iOS E2E, `publish-rc`, `publish-to-nuget`, and `prepare-ios` when the iOS inputs are set).
 
 ## Expected PR checks
 
@@ -71,7 +71,8 @@ Causes and remedies are in the manual's [Release gates](../../../docs/RELEASE_US
 - `release.yml`: a non-dry-run `workflow_dispatch` must run from `main`. `allow_existing_nuget` skips the "already on nuget.org" check but compares the local build to the published packages first.
 - `rc-smoke.yml`: only `CHANGELOG.md` and `README.md` may change after the RC tag, and a missing RC tag fails the run.
 - `rc-promote.yml`: checks out the PR head SHA and pushes with `--force-with-lease` against it, failing if a commit landed after smoke.
-- `scripts/rc-prep-natives.sh`: iOS refresh is local-only on macOS (needs `codesign`) and fails closed without it. The workflow doesn't call it with iOS inputs.
+- `validate-release`: setting only one of `ios_lib_version` / `ios_rpc_version` fails before the release branch is cut.
+- `scripts/rc-prep-natives.sh`: iOS refresh needs `codesign` and fails closed without it, so `prepare-ios` runs on `macos-15` when the iOS inputs are set. Its push to the release branch is fast-forward only. Every later job checks out `prepare-ios`'s `head_sha`, not `prepare-branch`'s.
 
 ## Secrets consumed
 
