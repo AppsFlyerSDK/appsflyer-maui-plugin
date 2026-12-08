@@ -3,7 +3,7 @@
 # Empty env vars mean "leave current pin alone".
 #
 # Env (all optional):
-#   ANDROID_SDK     af-android-sdk version (af-android-sdk-base is resolved from its Maven Central POM)
+#   ANDROID_SDK     af-android-sdk version (af-android-sdk-base is resolved from its POM on art.af-sdk.io)
 #   ANDROID_BRIDGE  af-android-plugin-bridge version
 #   IOS_LIB         AppsFlyerLib release tag (AppsFlyerFramework)
 #   IOS_RPC         AppsFlyerRPC release tag (appsflyer-apple-rpc)
@@ -25,9 +25,8 @@ ver_ok() {
 
 resolve_sdk_base() {
   local ver="$1" pom base
-  # Cloudflare on repo1.maven.org rejects bare curl UAs with 403.
-  pom="$(curl -fsSL -A 'Mozilla/5.0' \
-    "https://repo1.maven.org/maven2/com/appsflyer/af-android-sdk/${ver}/af-android-sdk-${ver}.pom")"
+  pom="$(curl -fsSL \
+    "https://art.af-sdk.io/android/maven/com/appsflyer/af-android-sdk/${ver}/af-android-sdk-${ver}.pom")"
   base="$(printf '%s\n' "$pom" | sed -n '/af-android-sdk-base/,/<\/dependency>/p' | sed -nE 's|.*<version>([^<]+)</version>.*|\1|p' | head -1)"
   [[ -n "$base" ]] || { echo "Could not resolve af-android-sdk-base from POM for $ver" >&2; exit 1; }
   printf '%s' "$base"

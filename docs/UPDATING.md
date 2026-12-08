@@ -8,7 +8,7 @@ The plugin is a thin C# layer over the SDK 7 RPC bridge. C# never calls AppsFlye
 
 ```text
 Android
-  com.appsflyer:af-android-sdk + af-android-plugin-bridge   (Maven Central)
+  com.appsflyer:af-android-sdk + af-android-plugin-bridge   (https://art.af-sdk.io/android/maven/)
     -> native/android/shim (Gradle, AppsFlyerMauiShim.java)  builds an AAR
     -> src/AppsFlyer.Maui.Bindings.Android                   binds the AAR + bridge
     -> src/AppsFlyer.Maui/Platforms/Android                  AndroidRpcTransport (serial queue)
@@ -51,13 +51,13 @@ rg -n "com.android.library" native/android/build.gradle.kts
 
 The shim pins the bridge and SDK as `api` dependencies. The binding csproj pins the same bridge and SDK plus `af-android-sdk-base`, all with `Bind="false"` (the SDK item also sets `VerifyDependencies="false"`). `native/android/build.gradle.kts` pins the Android Gradle Plugin.
 
-`native/android/settings.gradle.kts` holds no versions; it only declares `google()` and `mavenCentral()`. `Transforms/Metadata.xml` holds no versions either; it maps the Java package `com.appsflyer.maui` to the managed namespace `AppsFlyer.Maui.Bindings.Android`. You only touch it if you rename the shim package.
+All `com.appsflyer` artifacts come from `https://art.af-sdk.io/android/maven/`, a public CloudFront proxy in front of AWS CodeArtifact that needs no credentials. `native/android/settings.gradle.kts` routes the `com.appsflyer` group there exclusively (`exclusiveContent`), and everything else still comes from `google()` and `mavenCentral()`. The binding csproj points its `AndroidMavenLibrary` items at the same URL through the `AFMavenRepository` property, so change both places together. `settings.gradle.kts` holds no versions. `Transforms/Metadata.xml` holds no versions either; it maps the Java package `com.appsflyer.maui` to the managed namespace `AppsFlyer.Maui.Bindings.Android`. You only touch it if you rename the shim package.
 
 ### Steps
 
 1. Change the bridge and SDK versions in `native/android/shim/build.gradle.kts`.
 2. Change the same versions on the `AndroidMavenLibrary` items in the Android binding csproj. The Gradle and MSBuild pins must match.
-3. Look up the `af-android-sdk-base` version that the new `af-android-sdk` POM declares and set the `af-android-sdk-base` pin to it. Without this item the build fails with XA4241, because the bridge POM still pulls an older sdk-base through its transitive SDK `7.0.1`. For RC cuts, `scripts/rc-prep-natives.sh` resolves this from the POM; locally, check the POM on Maven Central.
+3. Look up the `af-android-sdk-base` version that the new `af-android-sdk` POM declares and set the `af-android-sdk-base` pin to it. Without this item the build fails with XA4241, because the bridge POM still pulls an older sdk-base through its transitive SDK `7.0.1`. For RC cuts, `scripts/rc-prep-natives.sh` resolves this from the POM; locally, check `https://art.af-sdk.io/android/maven/com/appsflyer/af-android-sdk/<version>/af-android-sdk-<version>.pom`.
 4. If the bridge's API changed, update `native/android/shim/src/main/java/com/appsflyer/maui/AppsFlyerMauiShim.java`. It calls the four-argument `AppsFlyerRpcHandler` constructor (context provider, event notifier, `AppsFlyerLib.getInstance()`, `new JsonRpcRequestParser()`) and uses `RpcErrorCodes.SDK_NOT_INITIALIZED` and `RpcErrorCodes.INTERNAL_ERROR`.
 5. Update the pins in "Keep the NuGet pins aligned" below if the Kotlin, Play Integrity, or AndroidX pins moved.
 6. Run `make test`. It runs `./gradlew :shim:testDebugUnitTest` in `native/android`; the tests live in `tests/android-shim/src/test/java` (`RpcEnvelopeTest`, `AppsFlyerMauiShimTest`). `RpcEnvelopeTest` and the C# `RpcBridgeTests` both assert against `tests/contract/android-sdk-error.json`, the exact envelope the shim sends for an SDK error. If the new bridge changes that shape, both sides fail; update the fixture and `RpcBridge.TryGetSdkCode` together.
@@ -246,4 +246,5 @@ At runtime `Init` calls `setPluginInfo` with `plugin = "xamarin"` and `pluginVer
 - **Warnings are errors.** `Directory.Build.props` sets `TreatWarningsAsErrors`, so a codegen change that emits a warning fails the build.
 - **PR CI skips Android and iOS .NET workloads.** `.github/workflows/ci.yml` runs `make ci-lint`, `make ci-build`, `make ci-test`, the Android shim JVM tests (`shim-test`), and `scripts/test-*.sh` on Ubuntu without mobile workloads. Run `make build`, `make test`, `make smoke-android`, and `make smoke-ios` locally before you merge.
 - **Repacking the same version.** `make pack` cleans `artifacts/local-feed` and restores into an isolated `artifacts/packproof/packages` folder. If you test a repacked version in another project without `--packages`, NuGet caches by ID and version in `~/.nuget/packages`, so delete `~/.nuget/packages/appsflyer.maui/<version>` (and the two binding folders) first.
+- **`PKIX path building failed` on `art.af-sdk.io`.** On a laptop behind AppsFlyer's TLS inspection, the certificate chain ends at `AppsFlyerRootCA`. The binding build runs Gradle with the JDK in `JavaSdkDirectory`, and if that JDK's `cacerts` doesn't hold the corporate root, the AAR downloads fail. Import the root into that JDK, or build with `-p:JavaSdkDirectory=<a JDK that trusts it>`. CI runners see the real certificate and aren't affected.
 - **Firebase coexistence is unvalidated.** Apps using Firebase or other Play Services can hit Kotlin or Integrity conflicts. Validate a Firebase sample before GA.

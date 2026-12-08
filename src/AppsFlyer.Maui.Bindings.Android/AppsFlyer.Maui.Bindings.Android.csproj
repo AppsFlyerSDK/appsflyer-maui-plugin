@@ -4,6 +4,8 @@
     <TargetFramework>net10.0-android</TargetFramework>
     <Description>Internal Android bindings for AppsFlyer.Maui (shim AAR).</Description>
     <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
+    <!-- Same repo as native/android/settings.gradle.kts; keep them in sync. -->
+    <AFMavenRepository>https://art.af-sdk.io/android/maven/</AFMavenRepository>
   </PropertyGroup>
 
   <!-- Builds native/android/:shim into an AAR and binds it. -->
@@ -17,11 +19,11 @@
        VerifyDependencies=false on af-android-sdk: its POM asks for integrity:1.3.0, but the
        Microsoft NuGet that works on net10 is 1.6.0.4 (1.3.0.x has no net10 TFM). -->
   <ItemGroup>
-    <AndroidMavenLibrary Include="com.appsflyer:af-android-plugin-bridge" Version="7.0.13" Bind="false" />
-    <AndroidMavenLibrary Include="com.appsflyer:af-android-sdk" Version="7.0.4" Bind="false" VerifyDependencies="false" />
+    <AndroidMavenLibrary Include="com.appsflyer:af-android-plugin-bridge" Version="7.0.13" Repository="$(AFMavenRepository)" Bind="false" />
+    <AndroidMavenLibrary Include="com.appsflyer:af-android-sdk" Version="7.0.4" Repository="$(AFMavenRepository)" Bind="false" VerifyDependencies="false" />
     <!-- Required: bridge POM still asks for sdk-base via transitive sdk 7.0.1 → XA4241 without this.
          Version matches af-android-sdk 7.0.4's POM (7.0.2), not the bridge's older 7.0.1. -->
-    <AndroidMavenLibrary Include="com.appsflyer:af-android-sdk-base" Version="7.0.2" Bind="false" />
+    <AndroidMavenLibrary Include="com.appsflyer:af-android-sdk-base" Version="7.0.2" Repository="$(AFMavenRepository)" Bind="false" />
   </ItemGroup>
 
   <!-- Kotlin / Play Integrity via Microsoft NuGets; Integrity 1.6.0.4's restore graph needs Kotlin StdLib 2.4.0.1. -->
