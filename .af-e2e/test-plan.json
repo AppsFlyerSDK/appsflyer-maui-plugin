@@ -112,9 +112,23 @@
         },
         {
           "id": "on_deep_linking_callback",
-          "description": "onDeepLinking callback fires (NOT_FOUND expected on clean launch)",
+          "description": "onDeepLinking callback fires (NOT_FOUND expected on clean launch). The automatic DDL request is off, so performDeferredDeepLinking() sent it",
           "type": "log_contains",
           "pattern": "[AF_QA][CALLBACK][onDeepLinking]",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_manual_no_auto_request",
+          "description": "disableAutomaticDeferredDeepLink() before init holds the DDL request: no deep link callback before performDeferredDeepLinking(), which the app calls only after conversion data",
+          "type": "log_contains",
+          "pattern": "[AF_QA][performDeferredDeepLinking] deep link before call: false",
+          "fail_action": "fail"
+        },
+        {
+          "id": "ddl_manual_perform_called",
+          "description": "performDeferredDeepLinking() RPC succeeds",
+          "type": "log_contains",
+          "pattern": "[AF_QA][performDeferredDeepLinking] result: true",
           "fail_action": "fail"
         },
         {

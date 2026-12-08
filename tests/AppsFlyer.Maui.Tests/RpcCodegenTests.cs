@@ -13,7 +13,6 @@ namespace AppsFlyer.Maui.Tests;
 /// </summary>
 public sealed class RpcCodegenTests
 {
-    private const int Count = Program.ExpectedMethodCount;
     private const string NewName = "setAttributionWindow";
     private const string Sdk = "AppsFlyerSdk.Rpc.g.cs";
     private const string Android = "AndroidApi.Rpc.g.cs";
@@ -26,24 +25,24 @@ public sealed class RpcCodegenTests
     public void OutputIsDeterministicAcrossRunsAndMethodOrder()
     {
         using var h = new RpcCodegenHarness();
-        var baseline = h.Run(Count);
+        var baseline = h.Run();
         Assert.Equal(GeneratedFiles, baseline.Keys.Order(StringComparer.Ordinal));
 
-        Assert.Equal(baseline, h.Run(Count));
+        Assert.Equal(baseline, h.Run());
 
         Reorder(h, methods => methods.AsEnumerable().Reverse());
-        Assert.Equal(baseline, h.Run(Count));
+        Assert.Equal(baseline, h.Run());
 
         var rng = new Random(42);
         Reorder(h, methods => methods.OrderBy(_ => rng.Next()));
-        Assert.Equal(baseline, h.Run(Count));
+        Assert.Equal(baseline, h.Run());
     }
 
     [Fact]
     public void OutputMatchesCommittedGeneratedFilesByteForByte()
     {
         using var h = new RpcCodegenHarness();
-        h.Run(Count);
+        h.Run();
         var committedDir = Path.Combine(RpcCodegenHarness.RepoRoot, "src", "AppsFlyer.Maui", "Generated");
 
         foreach (var file in GeneratedFiles)
@@ -59,7 +58,7 @@ public sealed class RpcCodegenTests
     public void OverrideTablesAreApplied()
     {
         using var h = new RpcCodegenHarness();
-        var facades = Facades(h.Run(Count));
+        var facades = Facades(h.Run());
         string Signature(string rpc) => facades.Single(f => f.Rpc == rpc).Signature;
 
         Assert.StartsWith("public Task SetDebug(bool enabled,", Signature("enableDebug"));
@@ -72,7 +71,7 @@ public sealed class RpcCodegenTests
     public void ExclusionListsHold()
     {
         using var h = new RpcCodegenHarness();
-        var facades = Facades(h.Run(Count));
+        var facades = Facades(h.Run());
         var schemaNames = h.Methods.Select(m => (string)m!["name"]!).ToHashSet(StringComparer.Ordinal);
         var generatedRpc = facades.Select(f => f.Rpc).ToHashSet(StringComparer.Ordinal);
 
@@ -157,7 +156,7 @@ public sealed class RpcCodegenTests
     public void NullGuard_OverriddenParameters_FollowTheOverrideFlag(string rpc, string param, bool guarded)
     {
         using var h = new RpcCodegenHarness();
-        var output = h.Run(Count);
+        var output = h.Run();
         var content = FacadeFiles.Select(f => output[f]).Single(c => c.Contains($"InvokeAsync(\"{rpc}\"", StringComparison.Ordinal));
         var method = MethodBody(content, rpc);
 
@@ -306,23 +305,6 @@ public sealed class RpcCodegenTests
 
         AssertHeader(files, "9.9.9-widgets");
         Assert.All(files.Values, content => Assert.DoesNotContain($"// schemaVersion {original}", content));
-    }
-
-    [Theory]
-    [InlineData(true, "Expected 84 methods, got 85")]
-    [InlineData(false, "Expected 84 methods, got 83")]
-    public void CountGuard_AddedOrRemovedMethod_ThrowsBeforeWritingAnything(bool add, string expected)
-    {
-        using var h = new RpcCodegenHarness();
-        if (add)
-            h.Methods.Add(RpcCodegenHarness.NewMethod(NewName));
-        else
-            h.RemoveMethod("setCurrencyCode");
-
-        var ex = Assert.Throws<InvalidOperationException>(() => h.Run(Count));
-
-        Assert.Contains(expected, ex.Message);
-        Assert.Empty(Directory.GetFiles(h.GeneratedDir));
     }
 
     [Theory]

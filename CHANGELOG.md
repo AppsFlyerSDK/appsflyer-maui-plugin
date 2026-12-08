@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Deferred deep link manual mode (native SDK 7.1.0): `DisableAutomaticDeferredDeepLink()` before `Init` stops the automatic deferred deep link request, and `PerformDeferredDeepLinking()` sends it when the app is ready, for example after consent. Apps that don't opt in see no change. See [PerformDeferredDeepLinking](docs/MAUI_API.md#performdeferreddeeplinking).
 - README sections for install, initialization, events, deep links, platform groups, and native SDK pins.
 - [6.x migration guide](docs/MIGRATION_6x.md) with side-by-side Xamarin and MAUI code for Android and iOS.
 - [Release user manual](docs/RELEASE_USER_MANUAL.md) for the release candidate pipeline.

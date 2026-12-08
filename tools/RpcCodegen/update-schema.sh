@@ -67,7 +67,7 @@ if [[ -f .env ]]; then
   fi
 fi
 
-REF="${SCHEMA_REF:-main}"
+REF="${SCHEMA_REF:-master}"
 if [[ ! "$REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
   echo "Invalid SCHEMA_REF: only A-Za-z0-9._/- allowed." >&2
   exit 1

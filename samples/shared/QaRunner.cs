@@ -6,7 +6,7 @@ namespace AppsFlyer.Maui.Samples.Shared;
 /// <summary>
 /// Headless auto-run for the tooling test-app contract, mirroring the Flutter example's <c>main_page.dart</c>:
 /// listeners → init → pre-start APIs → start (from SessionReady) → post-start APIs → standard events →
-/// E2E-004 custom event → E2E-005 identity round-trip → E2E-006 stop/resume.
+/// E2E-004 custom event → manual deferred deep link → E2E-005 identity round-trip → E2E-006 stop/resume.
 /// </summary>
 internal static class QaRunner
 {
@@ -16,6 +16,7 @@ internal static class QaRunner
     static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(10);
     static readonly TimeSpan SessionReadyTimeout = TimeSpan.FromSeconds(15);
     static readonly TimeSpan ConversionTimeout = TimeSpan.FromSeconds(90);
+    static readonly TimeSpan DeepLinkTimeout = TimeSpan.FromSeconds(15);
 
     static readonly Dictionary<string, object?> AdditionalData = new()
     {
@@ -26,6 +27,7 @@ internal static class QaRunner
     static readonly TaskCompletionSource FirstStartDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
     // Must complete before stop(true) so the cold-launch is_first_launch check sees real install data.
     static readonly TaskCompletionSource ConversionSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    static readonly TaskCompletionSource DeepLinkSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
     static int _running;
     static int _startIssued;
     static bool _startOk;
@@ -64,6 +66,7 @@ internal static class QaRunner
         var e2e001Done = false;
         try
         {
+            await Call("disableAutomaticDeferredDeepLink", () => Sdk.DisableAutomaticDeferredDeepLink(), "result: true");
             // Before init: Android resolves the launch deep link during init and skips it with no listener.
             await Call("registerDeepLinkListener", () => Sdk.RegisterDeepLinkListener(), "result: true");
             if (!await Call("init", () => Sdk.Init(devKey, appId), "result: SUCCESS"))
@@ -97,6 +100,7 @@ internal static class QaRunner
             if (await Task.WhenAny(ConversionSeen.Task, Task.Delay(ConversionTimeout)) != ConversionSeen.Task)
                 AfQaLogger.Error("onInstallConversionData", "code=-1 msg=gcd_timeout");
 
+            await RunDeferredDeepLinkAsync();
             await RunIdentityCheckAsync();
             await RunStopResumeAsync();
         }
@@ -196,6 +200,16 @@ internal static class QaRunner
             },
         }, awaitResponse: AwaitEventResponse);
         E2eStatus.Set("E2E-004", ok);
+    }
+
+    // Runs after conversion data, so an automatic DDL request would already have answered: on the first launch
+    // no deep link may arrive before the call. Waits for the callback so stop(true) can't race it; on later
+    // launches native ignores the call and the wait times out.
+    static async Task RunDeferredDeepLinkAsync()
+    {
+        AfQaLogger.Log("performDeferredDeepLinking", $"deep link before call: {(DeepLinkSeen.Task.IsCompleted ? "true" : "false")}");
+        if (await Call("performDeferredDeepLinking", () => Sdk.PerformDeferredDeepLinking(), "result: true"))
+            await Task.WhenAny(DeepLinkSeen.Task, Task.Delay(DeepLinkTimeout));
     }
 
     // E2E-005: re-apply identity setters after start, then an event that carries them.
@@ -338,6 +352,7 @@ internal static class QaRunner
         AfQaLogger.Callback(
             "onDeepLinking",
             $"status={QaStatus(dl.Status)}, deepLinkValue={AfQaLogger.Format(deepLinkValue)}{error}, payload={AfQaLogger.Format(payload)}");
+        DeepLinkSeen.TrySetResult();
 
         // al: plan URLs use deep_link_value=qa_deeplink_bg|fg (both non-deferred); never Fail if missing
         var valueText = AfQaLogger.Format(deepLinkValue);

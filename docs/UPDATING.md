@@ -91,7 +91,7 @@ Keep the iOS minimum at 15.0. `SupportedOSPlatformVersion` is 15.0 in the iOS bi
 
 ### Pull and regenerate
 
-`make update-schema` runs `tools/RpcCodegen/update-schema.sh` and `dotnet run --project tools/RpcCodegen`, downloading the schema from the private repo `appsflyerrnd/appsflyer-plugins-rpc-schema` through `gh api` (`gh auth login`, or `GH_TOKEN` / `GITHUB_TOKEN` in `.env` or your shell) and regenerating `Generated/*.g.cs`. Invoking `tools/RpcCodegen/update-schema.sh` directly writes only `schema/appsflyer-plugins-rpc-schema.json` without running the generator. After `make update-schema` finishes, commit the schema and changed `Generated/*.g.cs` files, then run `make test`. Set `SCHEMA_REF` (default `main`) to a tag or commit when you want a reproducible pull, because `main` moves.
+`make update-schema` runs `tools/RpcCodegen/update-schema.sh` and `dotnet run --project tools/RpcCodegen`, downloading the schema from the private repo `appsflyerrnd/appsflyer-plugins-rpc-schema` through `gh api` (`gh auth login`, or `GH_TOKEN` / `GITHUB_TOKEN` in `.env` or your shell) and regenerating `Generated/*.g.cs`. Invoking `tools/RpcCodegen/update-schema.sh` directly writes only `schema/appsflyer-plugins-rpc-schema.json` without running the generator. After `make update-schema` finishes, commit the schema and changed `Generated/*.g.cs` files, then run `make test`. Set `SCHEMA_REF` (default `master`) to a tag such as `v1.3.1` for a reproducible pull, because `master` moves.
 
 You don't need the script to regenerate. Edit `schema/appsflyer-plugins-rpc-schema.json` and run `dotnet run --project tools/RpcCodegen` yourself. Builds never run the generator, so a stale `Generated/` shows up as a failing `OutputMatchesCommittedGeneratedFilesByteForByte` test, not a build error.
 
@@ -99,16 +99,16 @@ You don't need the script to regenerate. Edit `schema/appsflyer-plugins-rpc-sche
 
 `tools/RpcCodegen/Program.cs` reads the schema and does this on every run:
 
-- Parses every method, sorts by name, and throws unless the method count equals `ExpectedMethodCount` (84 today).
+- Parses every method and sorts by name. There's no fixed method count; the schema decides (86 in `1.3.1`).
 - Writes `RpcMap.g.cs` for all methods: wire name per platform plus mappings.
 - Builds a facade for every method that isn't in `HandExposed` or `NotExposed`. Methods with both `rpc.android.method` and `rpc.ios.method` go to `AppsFlyerSdk.Rpc.g.cs`. Android-only methods go to `AndroidApi.Rpc.g.cs` and iOS-only methods go to `IosApi.Rpc.g.cs`. On the other platform those methods have no wire name in `RpcMap`, so `RpcBridge` fails the returned task with `PlatformNotSupportedException`.
-- Stamps `// schemaVersion <x>` at the top of all four files. Today that's `1.2.0`.
+- Stamps `// schemaVersion <x>` at the top of all four files. Today that's `1.3.1`.
 
 All four generated files are committed. Running the generator after a schema edit rewrites them, so commit them in the same change as the schema.
 
 ### A new method in the schema
 
-The build fails first: the codegen throws `Expected 84 methods, got 85`. Bump `ExpectedMethodCount` in `Program.cs`. After that, the method gets a facade automatically. The name is the schema name in PascalCase (`setCustomerUserId` becomes `SetCustomerUserId`), and the signature comes from `publicApi`:
+The method gets a facade automatically on the next regenerate, and `OutputMatchesCommittedGeneratedFilesByteForByte` fails until you commit the regenerated `Generated/*.g.cs`. That diff is where you review the new public API. The name is the schema name in PascalCase (`setCustomerUserId` becomes `SetCustomerUserId`), and the signature comes from `publicApi`:
 
 | `publicApi` type | C# type |
 | --- | --- |
@@ -140,7 +140,7 @@ Two test classes guard this:
 - `FacadeCoverageTests` reflects on every `HandExposed` target such as `AppsFlyerSdk.UpdateUninstallToken` and fails if the method is missing or has the wrong visibility.
 - `RpcCodegenTests` runs the generator against a temp copy of the schema. It covers how a new entry is generated, schema input that must fail the build, and the pinned output for the real schema. `ExclusionListsHold` fails if a schema method is in none of `HandExposed`, the generated facades, and `NotExposed`, or if `RpcMap` doesn't hold exactly the schema's methods.
 
-Also add the method to `docs/MAUI_API.md` and bump `ExpectedMethodCount` in `tools/RpcCodegen/Program.cs`. Signature drift is caught by `OutputMatchesCommittedGeneratedFilesByteForByte` (see "A parameter or signature change on an existing method").
+Also add the method to `docs/MAUI_API.md`. Signature drift is caught by `OutputMatchesCommittedGeneratedFilesByteForByte` (see "A parameter or signature change on an existing method").
 
 ### A wire name or mapping change
 
@@ -176,7 +176,7 @@ Any change in `AppsFlyerSdk.Rpc.g.cs`, `AndroidApi.Rpc.g.cs`, or `IosApi.Rpc.g.c
 
 ### A method removed from the schema
 
-The generated facade disappears, which is a breaking change, and `ExpectedMethodCount` must go down. Remove the name from every list that mentions it: `HandExposed`, `ParamOverrides`, `InternalFacades`, and `NotExposed` in `tools/RpcCodegen/Program.cs`. If a test pins it (see "A wire name or mapping change"), remove that assertion. A hand-written facade for a removed method still compiles, but at runtime `RpcMap` has no wire name, so the call throws `PlatformNotSupportedException`. Delete it, or keep a hand-written `[Obsolete]` shim if you need a deprecation cycle.
+The generated facade disappears, which is a breaking change. Remove the name from every list that mentions it: `HandExposed`, `ParamOverrides`, `InternalFacades`, and `NotExposed` in `tools/RpcCodegen/Program.cs`. If a test pins it (see "A wire name or mapping change"), remove that assertion. A hand-written facade for a removed method still compiles, but at runtime `RpcMap` has no wire name, so the call throws `PlatformNotSupportedException`. Delete it, or keep a hand-written `[Obsolete]` shim if you need a deprecation cycle.
 
 ### New native events or callbacks
 
@@ -226,7 +226,7 @@ At runtime `Init` calls `setPluginInfo` with `plugin = "xamarin"` and `pluginVer
 
 ## Release checklist
 
-- Regenerate: `make update-schema` if the schema changed, and confirm `ExpectedMethodCount` and the `Generated/` diff.
+- Regenerate: `make update-schema SCHEMA_REF=<tag>` if the schema changed, and review the `Generated/` diff.
 - Shim and C# tests with coverage: `make test`.
 - Library, all TFMs (`net10.0`, `net10.0-android`, `net10.0-ios26.0`): `dotnet build src/AppsFlyer.Maui/AppsFlyer.Maui.csproj`.
 - Full solution, including the sample: `make build`.

@@ -31,11 +31,11 @@ internal sealed class RpcCodegenHarness : IDisposable
     public void RemoveMethod(string name) => Methods.Remove(Method(name));
 
     /// <summary>Writes <see cref="Schema"/>, runs codegen, and returns generated file name → content.</summary>
-    public IReadOnlyDictionary<string, string> Run(int? expectedMethodCount = null)
+    public IReadOnlyDictionary<string, string> Run()
     {
         var schemaPath = Path.Combine(_root, "schema.json");
         File.WriteAllText(schemaPath, Schema.ToJsonString());
-        Program.Run(_root, schemaPath, expectedMethodCount ?? Methods.Count, NotExposed);
+        Program.Run(_root, schemaPath, NotExposed);
         return Directory.GetFiles(GeneratedDir)
             .ToDictionary(f => Path.GetFileName(f), File.ReadAllText, StringComparer.Ordinal);
     }

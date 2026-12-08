@@ -48,6 +48,8 @@ Namespace: `AppsFlyer.Maui`. Entry points: `MauiAppBuilder.UseAppsFlyer`, `AppsF
   - [SetDeepLinkTimeout](#setdeeplinktimeout)
   - [EnableFacebookDeferredApplinks](#enablefacebookdeferredapplinks)
   - [PerformDeepLinking](#performdeeplinking)
+  - [DisableAutomaticDeferredDeepLink](#disableautomaticdeferreddeeplink)
+  - [PerformDeferredDeepLinking](#performdeferreddeeplinking)
   - [IsSessionReady / IsStopped](#issessionready--isstopped)
 - [Android-only APIs](#android-only-apis)
   - [SetCollectAndroidID](#setcollectandroidid)
@@ -99,6 +101,8 @@ Recommended call order matches React Native's 7.0 RPC flow. C# events carry payl
 8. Optional `SetCustomerUserId` / other pre-start config if those values must attach to the install.
 9. `await AppsFlyerSdk.Default.RegisterSessionReadyListener()`.
 10. Inside the `SessionReady` C# handler: collect consent / ATT if required, then `await AppsFlyerSdk.Default.Start()`.
+
+To hold the deferred deep link request until consent, call `DisableAutomaticDeferredDeepLink` before step 4 and `PerformDeferredDeepLinking` in step 10, before `Start`. See [PerformDeferredDeepLinking](#performdeferreddeeplinking).
 
 `RegisterDeepLinkListener` is the one listener that goes *before* `Init`. Conversion and session-ready go *after* `Init` completes (unlike RN's fire-and-forget Promise dispatch, MAUI/iOS must wait for keys).
 
@@ -812,6 +816,49 @@ Resolves / processes a deep-link URL via the AppsFlyerSdk. Shared facade method 
 
 ```csharp
 await AppsFlyerSdk.Default.PerformDeepLinking("https://click.mybrand.com/abc");
+```
+
+---
+
+### DisableAutomaticDeferredDeepLink
+
+`Task DisableAutomaticDeferredDeepLink(CancellationToken cancellationToken = default)`
+
+Turns on manual mode for the deferred deep link (DDL) request. Native SDK 7.1.0 or later. The SDK no longer sends the DDL request on its own; you send it later with [PerformDeferredDeepLinking](#performdeferreddeeplinking), for example after your consent screen. Direct deep links still arrive on `DeepLinkReceived` as before.
+
+- Call it before `Init`, on every launch. The setting lives in memory only.
+- A call after `Init` logs a native warning and still sets the flag, but the automatic request may already be gone.
+- If you never call `PerformDeferredDeepLinking`, there's no DDL request and no deferred `DeepLinkReceived` payload.
+
+```csharp
+await sdk.DisableAutomaticDeferredDeepLink();
+await sdk.RegisterDeepLinkListener();
+await sdk.Init("K2***********99", "id41*****44");
+```
+
+---
+
+### PerformDeferredDeepLinking
+
+`Task PerformDeferredDeepLinking(CancellationToken cancellationToken = default)`
+
+Sends the deferred deep link request in manual mode. The result arrives on `DeepLinkReceived`. Call it after `await Init`, when your app is ready, usually in the `SessionReady` handler before `Start`. A call after `Start` in the same first-launch process also works; the DDL request then goes after the launch request.
+
+The SDK sends the request only if all of these hold. Otherwise nothing is sent and native logs `performDeferredDeepLinking() ignored: <reason>`. The task completes either way, so don't use it to tell whether a request went out.
+
+- `DisableAutomaticDeferredDeepLink` was called before `Init`.
+- `RegisterDeepLinkListener` was called.
+- This is the first launch of the install.
+- No direct deep link (app link, universal link, URL scheme) arrived first. `PerformDeepLinking(url)` and iOS `HandlePushNotification` don't count.
+- The request wasn't sent yet. A second call does nothing.
+
+```csharp
+sdk.SessionReady += async (_, _) =>
+{
+    if (await ShowConsentScreen())
+        await sdk.PerformDeferredDeepLinking();
+    await sdk.Start();
+};
 ```
 
 ---

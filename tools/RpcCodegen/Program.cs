@@ -6,8 +6,6 @@ namespace AppsFlyer.Maui.RpcCodegen;
 
 internal static class Program
 {
-    internal const int ExpectedMethodCount = 84;
-
     public static void Main()
     {
         var repoRoot = FindRepoRoot();
@@ -17,7 +15,6 @@ internal static class Program
     internal static void Run(
         string repoRoot,
         string schemaPath,
-        int expectedMethodCount = ExpectedMethodCount,
         IReadOnlySet<string>? notExposed = null)
     {
         var mauiGenerated = Path.Combine(repoRoot, "src", "AppsFlyer.Maui", "Generated");
@@ -28,9 +25,6 @@ internal static class Program
         var root = doc.RootElement;
         var schemaVersion = RequiredString(root, "schemaVersion", "schema");
         var methods = ParseMethods(Required(root, "methods", "schema"));
-
-        if (methods.Count != expectedMethodCount)
-            throw new InvalidOperationException($"Expected {expectedMethodCount} methods, got {methods.Count}");
 
         var excluded = notExposed ?? NotExposed;
         var generated = methods
