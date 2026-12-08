@@ -2,7 +2,7 @@
 
 Official AppsFlyer SDK plugin for .NET MAUI (Android + iOS), built on the SDK 7 RPC bridge.
 
-**Status:** preview. Package IDs: `AppsFlyer.Maui`, `AppsFlyer.Maui.Bindings.Android`, `AppsFlyer.Maui.Bindings.iOS` at `7.1.0-rc.1`.
+**Status:** preview. Package IDs: `AppsFlyer.Maui`, `AppsFlyer.Maui.Bindings.Android`, `AppsFlyer.Maui.Bindings.iOS` at `7.1.0`.
 
 Coming from the 6.x Xamarin bindings (`AppsFlyerXamarinBindingAndroid`, `AppsFlyerXamarinBinding`)? Read the [6.x migration guide](docs/MIGRATION_6x.md).
 
@@ -25,13 +25,13 @@ make run-android       # or: make run-ios
 Add the umbrella package to your MAUI app. NuGet pulls `AppsFlyer.Maui.Bindings.Android` and `AppsFlyer.Maui.Bindings.iOS` for the matching platform, so you don't reference them yourself.
 
 ```bash
-dotnet add package AppsFlyer.Maui --version 7.1.0-rc.1
+dotnet add package AppsFlyer.Maui --version 7.1.0
 ```
 
 Or in your `.csproj`:
 
 ```xml
-<PackageReference Include="AppsFlyer.Maui" Version="7.1.0-rc.1" />
+<PackageReference Include="AppsFlyer.Maui" Version="7.1.0" />
 ```
 
 Preview versions need prerelease enabled in your NuGet client. Release candidates (`7.0.4-rc.N`) follow the same ID; see [Releases](#releases).

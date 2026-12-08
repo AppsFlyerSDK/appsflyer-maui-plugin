@@ -4,7 +4,7 @@ All notable changes to the AppsFlyer MAUI plugin (`AppsFlyer.Maui`, `AppsFlyer.M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). All three packages ship with the same version, set in `Directory.Build.props`.
 
-## 7.1.0-rc.1
+## 7.1.0
 
 Release date: *2026-12-08*
 
