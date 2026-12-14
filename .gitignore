@@ -60,3 +60,6 @@ docs/nuget-prefix-reservation.md
 .reviews/
 .af-e2e/reports/
 .af-smoke/reports/
+
+# AI delivery workflow: /af-quiz-me output
+output.af-quiz-me/
